@@ -90,8 +90,10 @@ public class ObdLiveClusterView extends View {
         this.gearText = (od.estimatedGear != null && !od.estimatedGear.isEmpty()) ? od.estimatedGear : "--";
         this.targetRpm = Math.max(0f, Math.min(MAX_RPM, od.rpm >= 0 ? od.rpm : 0f));
         this.targetThrottle = Math.max(0f, Math.min(100f, od.throttlePct >= 0 ? od.throttlePct : 0f));
-        // Deceleration G (negative longG) drives smooth brake intensity meter
-        float brakePct = Math.max(0f, Math.min(100f, Math.max(0f, -longG) * 165f));
+        // Deceleration G (or Demo simulator brake%) drives smooth brake intensity meter
+        float brakePct = od.simBrakePct >= 0
+                ? Math.max(0f, Math.min(100f, od.simBrakePct))
+                : Math.max(0f, Math.min(100f, Math.max(0f, -longG) * 165f));
         this.targetBrake = brakePct;
         this.targetCoolant = od.coolantC > -100 ? od.coolantC : -999f;
         this.targetBattery = od.batteryV > 0f ? od.batteryV : -1f;

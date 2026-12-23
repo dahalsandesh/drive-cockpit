@@ -70,6 +70,7 @@ public class ObdClient {
         public volatile int throttlePct = -1;
         public volatile int fuelLevelPct = -1;
         public volatile int intakeAirC = -999;
+        public volatile int simBrakePct = -1;
         public volatile String estimatedGear = "--";
         public volatile int reconnectAttempts;
         public volatile long lastUpdateMs;
@@ -346,51 +347,68 @@ public class ObdClient {
                     int thr;
                     int ect;
                     int fuel;
+                    int brake = 0;
                     float volt;
                     List<String> dtcs = new ArrayList<>();
 
-                    if (cycle < 10f) {
-                        // Brisk city acceleration through gears 1 -> 4
-                        float p = cycle / 10f;
-                        spd = Math.round(10f + 78f * p);
-                        float sub = (cycle % 2.6f) / 2.6f;
-                        rpm = Math.round(1900f + 3900f * sub);
-                        thr = Math.round(45f + 45f * sub);
-                        ect = Math.round(86f + 10f * p);
-                        fuel = 48;
-                        volt = 14.2f;
-                    } else if (cycle < 17f) {
-                        // Highway cruise + warm engine alert preview
-                        float p = (cycle - 10f) / 7f;
-                        spd = Math.round(88f + 18f * (float) Math.sin(p * Math.PI));
-                        rpm = Math.round(2800f + 2600f * p);
-                        thr = Math.round(52f + 30f * p);
-                        ect = Math.round(99f + 11f * p); // briefly touches 110°C CRITICAL alert
-                        fuel = Math.round(46f - 36f * p); // drops into low-fuel WARN (10%)
-                        volt = 14.1f;
-                        if (p > 0.45f) dtcs.add("P0133");
-                    } else if (cycle < 23f) {
-                        // Hard decel / braking back down
-                        float p = (cycle - 17f) / 6f;
-                        spd = Math.round(92f * (1f - p));
-                        rpm = Math.round(4200f * (1f - p) + 860f * p);
-                        thr = 6;
-                        ect = Math.round(105f - 17f * p);
-                        fuel = 10;
-                        volt = 13.8f;
-                    } else {
-                        // Calm idle recovery (nominal)
+                    if (cycle < 7f) {
+                        // 1. Calm idle recovery (nominal)
                         spd = 0;
                         rpm = Math.round(840f + 35f * (float) Math.sin(t * 3.1f));
                         thr = 12;
-                        ect = 88;
-                        fuel = 62;
+                        brake = 10;
+                        ect = 90;
+                        fuel = 68;
                         volt = 14.3f;
+                    } else if (cycle < 14f) {
+                        // 2. Hard acceleration -> redline shift sweep
+                        float p = (cycle - 7f) / 7f;
+                        spd = Math.round(16f + 92f * p);
+                        float sub = (p < 0.72f) ? (p / 0.72f) : ((p - 0.72f) / 0.28f);
+                        rpm = Math.round(2400f + 4300f * sub); // sweeps all the way past 6,100 RPM redline!
+                        thr = Math.round(62f + 34f * sub);
+                        brake = 0;
+                        ect = Math.round(92f + 6f * p);
+                        fuel = 58;
+                        volt = 14.2f;
+                    } else if (cycle < 19f) {
+                        // 3. Hard braking / deceleration
+                        float p = (cycle - 14f) / 5f;
+                        spd = Math.round(108f * (1f - p * 0.75f));
+                        rpm = Math.round(4800f * (1f - p * 0.62f));
+                        thr = 4;
+                        brake = Math.round(78f * (float) Math.sin(Math.min(1f, p) * Math.PI * 0.85f + 0.15f));
+                        ect = 96;
+                        fuel = 55;
+                        volt = 14.0f;
+                    } else if (cycle < 24f) {
+                        // 4. WARN state: Hot engine + Low Fuel + O2 DTC P0133
+                        float p = (cycle - 19f) / 5f;
+                        spd = Math.round(58f + 12f * p);
+                        rpm = Math.round(2900f + 900f * p);
+                        thr = 48;
+                        brake = 0;
+                        ect = Math.round(103f + 4f * p);
+                        fuel = 10;
+                        volt = 11.7f;
+                        dtcs.add("P0133");
+                    } else {
+                        // 5. CRITICAL state: Overheat 111°C + Misfire P0301 + Critical Fuel
+                        float p = (cycle - 24f) / 4f;
+                        spd = Math.round(35f * (1f - p * 0.6f));
+                        rpm = Math.round(1900f + 1200f * p);
+                        thr = 18;
+                        brake = 45;
+                        ect = 111;
+                        fuel = 5;
+                        volt = 11.0f;
+                        dtcs.add("P0301");
                     }
 
                     data.ecuSpeedKmh = spd;
                     data.rpm = rpm;
                     data.throttlePct = thr;
+                    data.simBrakePct = brake;
                     data.engineLoadPct = Math.min(98, Math.round(thr * 0.85f + 10));
                     data.coolantC = ect;
                     data.fuelLevelPct = fuel;
@@ -438,6 +456,7 @@ public class ObdClient {
         data.throttlePct = -1;
         data.fuelLevelPct = -1;
         data.intakeAirC = -999;
+        data.simBrakePct = -1;
         data.estimatedGear = "--";
         data.adapterVersion = "";
         data.protocolName = "";
