@@ -4,6 +4,7 @@ import com.drivecockpit.config.VehicleProfile;
 import com.drivecockpit.media.LocalMediaIndex;
 import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
+import com.drivecockpit.obd.ObdDtcDictionary;
 import com.drivecockpit.voice.CoPilotBrain;
 import com.drivecockpit.voice.VoiceCommandEngine;
 
@@ -349,6 +350,43 @@ public class VerifyHeadUnit {
                         && "Balanced".equals(VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_BALANCED))
                         && "Quiet / High".equals(VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_SENSITIVE)),
                 "bad sensitivity labels");
+
+        // 11. Driver-First Reliability, DTC Dictionary, Boot Persistence & Projection Tests
+        check("71_dtc_dictionary_plain_english",
+                ObdDtcDictionary.describe("P0133").contains("O2 Sensor")
+                        && ObdDtcDictionary.describe("P0301").contains("Cylinder 1")
+                        && ObdDtcDictionary.describe("P0420").contains("Catalytic")
+                        && ObdDtcDictionary.describe("U0100").contains("ECU")
+                        && ObdDtcDictionary.describe("C9999").contains("Chassis"),
+                ObdDtcDictionary.describe("P0133"));
+
+        check("72_voice_never_sticks_listening",
+                vce.contains("SILENT_TIMEOUT_MS") && vce.contains("HARD_LISTEN_CAP_MS") && vce.contains("listenWatchdog"),
+                "Missing listening timeout/watchdog");
+
+        String ttsSrc = Files.readString(Paths.get(shared + "/voice/OfflineTtsEngine.java"));
+        check("73_tts_default_brief_sweet_female",
+                ttsSrc.contains("speakMode = MODE_BRIEF") && ttsSrc.contains("female") && ttsSrc.contains("1.10f"),
+                "Missing brief/female TTS default");
+
+        check("74_boot_receiver_both_manifests",
+                ecoMan.contains("RECEIVE_BOOT_COMPLETED") && ecoMan.contains("BootReceiver")
+                        && ecoMan.contains("QUICKBOOT_POWERON")
+                        && genMan.contains("RECEIVE_BOOT_COMPLETED") && genMan.contains("BootReceiver")
+                        && genMan.contains("QUICKBOOT_POWERON"),
+                "Missing BootReceiver/QuickBoot");
+
+        String appsSrc = Files.readString(Paths.get(shared + "/system/AppsLauncherHelper.java"));
+        check("75_universal_carplay_android_auto",
+                appsSrc.contains("com.zjinnova.zlink") && appsSrc.contains("cn.manstep.phonemirrorBox")
+                        && appsSrc.contains("gb.xxy.hr") && appsSrc.contains("com.carletter.car"),
+                "Missing universal projection detection");
+
+        check("76_setup_takeover_wizard",
+                ma.contains("showSetupWizardDialog") && ma.contains("ACTION_HOME_SETTINGS")
+                        && ma.contains("ACTION_MANAGE_OVERLAY_PERMISSION")
+                        && ma.contains("ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
+                "Missing Setup Wizard takeover checklist");
 
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);

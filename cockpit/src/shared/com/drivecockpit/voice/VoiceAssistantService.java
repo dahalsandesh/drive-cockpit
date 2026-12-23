@@ -142,7 +142,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         localPlayer = new LocalAudioPlayer(this);
         navStore = new OfflineNavStore(this);
         ttsEngine = new OfflineTtsEngine(this, localPlayer);
-        ttsEngine.setSpeakMode(prefs.getInt(KEY_SPEAK_MODE, OfflineTtsEngine.MODE_FULL));
+        ttsEngine.setSpeakMode(prefs.getInt(KEY_SPEAK_MODE, OfflineTtsEngine.MODE_BRIEF));
         brain = new CoPilotBrain();
 
         startInForeground();
@@ -574,7 +574,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
                 AppsLauncherHelper.launch(this, "com.flyaudio.btmusic", "com.flyaudio.btmusic.activity.ActivityBtMusic");
                 break;
             case OPEN_CARPLAY:
-                AppsLauncherHelper.launch(this, "com.carletter.car", "com.carletter.car.ui.CarletterActivity");
+                AppsLauncherHelper.launchCarPlayOrAndroidAuto(this);
                 break;
             case OPEN_PHONE:
                 AppsLauncherHelper.launch(this, "com.flyaudio.phone", "com.flyaudio.phone.main.activity.ActivityMain");
@@ -975,7 +975,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
 
     private void showHudPill(int dotColor, String text, long autoHideMs) {
         if (!hudAttached || hudPill == null) {
-            if (autoHideMs > 0) Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+            if (autoHideMs > 0 && mainActivityVisible) Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
             return;
         }
         handler.removeCallbacks(hideHudRunnable);

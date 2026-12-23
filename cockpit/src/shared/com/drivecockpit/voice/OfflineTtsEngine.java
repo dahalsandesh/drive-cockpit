@@ -44,7 +44,7 @@ public class OfflineTtsEngine {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, String> cachedClips = new HashMap<>();
 
-    private volatile int speakMode = MODE_FULL;
+    private volatile int speakMode = MODE_BRIEF;
     private volatile TextToSpeech sysTts;
     private volatile boolean sysTtsReady;
     private MediaPlayer activeClipPlayer;

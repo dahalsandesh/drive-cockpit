@@ -48,6 +48,18 @@ public class VoiceCommandEngine {
     private static final String VOSK_DIR_ALT = VariantConfig.VOICE_MODEL_ALT_DIR;
 
     private static final int SAMPLE_RATE = 16000;
+    private static final long SILENT_TIMEOUT_MS = 4200L;   // Cancel quickly if user said wake word then stayed quiet
+    private static final long HARD_LISTEN_CAP_MS = 6000L;  // Hard wall-clock cap even in continuous road noise
+    private final Runnable listenWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (commandWindowActive) {
+                Log.w(TAG, "Listening safety watchdog fired — returning to idle");
+                commandWindowActive = false;
+                postState(modelReady, false, wakeMode, idleLabel());
+            }
+        }
+    };
     private static final int MAX_UTT_SAMPLES = SAMPLE_RATE * 7;
     private static final int PRE_ROLL_SAMPLES = (SAMPLE_RATE * 300) / 1000; // 300ms for single-breath "Car mute"
 
@@ -411,12 +423,21 @@ public class VoiceCommandEngine {
                     postState(true, false, wakeMode, idleLabel());
                 }
 
-                if (commandWindowActive && now > commandWindowDeadlineMs) {
+                boolean silentTimeout = commandWindowActive && !heardAnySpeech
+                        && (now - windowStartMs) > SILENT_TIMEOUT_MS;
+                boolean hardCapHit = commandWindowActive && (now > commandWindowDeadlineMs
+                        || (now - windowStartMs) > HARD_LISTEN_CAP_MS);
+                if (silentTimeout || hardCapHit) {
+                    main.removeCallbacks(listenWatchdog);
                     String gramText = heardAnySpeech ? parseJsonField(openRec.getFinalResult(), "text") : "";
                     commandWindowActive = false;
                     heardAnySpeech = false;
                     openRec.reset();
-                    emitHybridUtterance(gramText, uttBuf, uttLen);
+                    if (silentTimeout || gramText == null || gramText.trim().isEmpty()) {
+                        postState(true, false, wakeMode, idleLabel());
+                    } else {
+                        emitHybridUtterance(gramText, uttBuf, uttLen);
+                    }
                     uttLen = 0;
                     if (wakeMode == WAKE_TAP_ONLY) break;
                 }
@@ -505,9 +526,11 @@ public class VoiceCommandEngine {
                         statusHoldUntilMs = 0L;
                         commandWindowActive = true;
                         windowStartMs = System.currentTimeMillis();
-                        commandWindowDeadlineMs = windowStartMs + 6500L;
+                        commandWindowDeadlineMs = windowStartMs + HARD_LISTEN_CAP_MS;
                         lastSpeechMs = windowStartMs;
                         speechDetectedMs = 0L;
+                        main.removeCallbacks(listenWatchdog);
+                        main.postDelayed(listenWatchdog, HARD_LISTEN_CAP_MS + 800L);
                         playChime();
                         postState(true, true, wakeMode, "Listening...");
                     }
@@ -541,6 +564,7 @@ public class VoiceCommandEngine {
                             continue;
                         }
                         Log.i(TAG, "Vosk grammar utterance: [" + clean + "]");
+                        main.removeCallbacks(listenWatchdog);
                         commandWindowActive = false;
                         heardAnySpeech = false;
                         openRec.reset();

@@ -111,15 +111,17 @@ public final class ObdAlertEngine {
                 }
             }
             if (criticalDtc) {
+                String meaning = ObdDtcDictionary.describe(first);
                 alerts.add(new Alert("DTC_CRIT_" + first, Severity.CRITICAL,
                         "ENGINE FAULT " + first,
-                        "Avoid hard driving — diagnose promptly",
-                        "Critical engine fault code detected: " + spellCode(first) + ". Avoid hard driving."));
+                        meaning,
+                        "Critical fault " + spellCode(first) + ". " + meaning + "."));
             } else {
+                String meaning = ObdDtcDictionary.describe(first);
                 alerts.add(new Alert("DTC_WARN_" + first, Severity.WARN,
                         "CHECK ENGINE (" + dtcs.size() + ") " + first,
-                        "Stored fault code — inspect when parked",
-                        "Check engine fault code " + spellCode(first) + " is stored."));
+                        meaning,
+                        "Check engine code " + spellCode(first) + ". " + meaning + "."));
             }
         }
 
@@ -178,9 +180,10 @@ public final class ObdAlertEngine {
         if (d.batteryV > 0f) sb.append(String.format(Locale.ROOT, "Battery %.1f volts. ", d.batteryV));
         if (d.fuelLevelPct >= 0) sb.append("Fuel ").append(d.fuelLevelPct).append(" percent. ");
         if (d.dtcCodes != null && !d.dtcCodes.isEmpty()) {
+            String first = d.dtcCodes.get(0);
             sb.append(d.dtcCodes.size()).append(" fault code");
             if (d.dtcCodes.size() > 1) sb.append("s");
-            sb.append(" stored.");
+            sb.append(": ").append(ObdDtcDictionary.describe(first)).append(".");
         } else {
             sb.append("No fault codes.");
         }

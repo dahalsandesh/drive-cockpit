@@ -8,6 +8,7 @@ import com.drivecockpit.media.LocalAudioPlayer;
 import com.drivecockpit.media.MediaBridge;
 import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
+import com.drivecockpit.obd.ObdDtcDictionary;
 import com.drivecockpit.system.AppsLauncherHelper;
 import com.drivecockpit.system.HardwareBridge;
 import com.drivecockpit.system.RearCameraController;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private static final String KEY_SHOW_SPEED = "show_speed_dial";
     private static final String KEY_AUTO_FAN = "auto_thermal_fan";
     private static final String KEY_SPEED_LIMIT = "speed_limit_kmh";
+    private static final String KEY_SETUP_SHOWN = "setup_wizard_shown";
 
     private VehicleProfile vehicleProfile;
     private HardwareBridge hw;
@@ -223,6 +225,14 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             handler.postDelayed(new Runnable() {
                 @Override public void run() { obdClient.autoConnectIfEnabled(MainActivity.this); }
             }, 1500L);
+        }
+        if (!uiPrefs.getBoolean(KEY_SETUP_SHOWN, false)) {
+            uiPrefs.edit().putBoolean(KEY_SETUP_SHOWN, true).apply();
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !hasAllTakeoverPermissions()) showSetupWizardDialog();
+                }
+            }, 900L);
         }
     }
 
@@ -1335,7 +1345,11 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 List<String> dtcs = od.dtcCodes;
                 if (!od.connected) tvProObdDtcs.setText("DTC: --");
                 else if (dtcs == null || dtcs.isEmpty()) tvProObdDtcs.setText("DTC: Clear");
-                else tvProObdDtcs.setText("DTC: " + TextUtils.join(", ", dtcs));
+                else {
+                    String first = dtcs.get(0);
+                    String extra = dtcs.size() > 1 ? (" (+" + (dtcs.size() - 1) + ")") : "";
+                    tvProObdDtcs.setText(ObdDtcDictionary.formatWithMeaning(first) + extra);
+                }
             }
         }
     }
@@ -1601,6 +1615,12 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         addSettingRow(box, "Offline Voice & Device Info", modelLabel, new View.OnClickListener() {
             @Override public void onClick(View v) { showDeviceDiagnosticsDialog(); }
         }).setTextColor(CockpitTheme.ACCENT_SAGE);
+
+        addSettingRow(box, "Setup & Full Permissions",
+                hasAllTakeoverPermissions() ? "Complete" : "Action Needed",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { dlg.dismiss(); showSetupWizardDialog(); }
+                }).setTextColor(hasAllTakeoverPermissions() ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
 
         // 1c. Save Current GPS as Offline Home Destination
         addSettingRow(box, "Offline Home Place (GPS)",
@@ -1934,6 +1954,130 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             tvProObdDemo.setText(demo ? "Stop" : "Demo");
             tvProObdDemo.setTextColor(demo ? CockpitTheme.ACCENT_AMBER : CockpitTheme.INK_SECONDARY);
         }
+    }
+
+    private boolean hasAllTakeoverPermissions() {
+        boolean overlayOk = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        boolean writeOk = Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(this);
+        boolean micOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean locOk = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean btOk = Build.VERSION.SDK_INT < 31 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED;
+        return overlayOk && writeOk && micOk && locOk && btOk;
+    }
+
+    private boolean isBatteryUnrestricted() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private boolean isDefaultHomeLauncher() {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null && getPackageName().equals(ri.activityInfo.packageName);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void showSetupWizardDialog() {
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
+        box.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 16f, this));
+        int p = CockpitTheme.dp(this, 20f);
+        box.setPadding(p, p, p, p);
+
+        box.addView(CockpitTheme.microLabel(this, "COMPLETE COCKPIT SETUP & PERMISSIONS", CockpitTheme.INK_SECONDARY));
+        TextView intro = CockpitTheme.label(this,
+                "Grant these once so " + VariantConfig.APP_DISPLAY_NAME + " stays persistent across restarts, "
+                        + "runs voice control reliably, and floats OBD danger alerts over Maps / CarPlay / Android Auto.",
+                11.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_LIGHT);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                CockpitTheme.dp(this, 500f), LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = CockpitTheme.dp(this, 6f);
+        ilp.bottomMargin = CockpitTheme.dp(this, 4f);
+        box.addView(intro, ilp);
+
+        boolean homeOk = isDefaultHomeLauncher();
+        addSettingRow(box, "1. Default Home Launcher", homeOk ? "Active" : "Set Default", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); } catch (Throwable ignored) {}
+            }
+        }).setTextColor(homeOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+
+        boolean rtOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        addSettingRow(box, "2. Mic, GPS, Camera, BT & Media", rtOk ? "Granted" : "Allow All", new View.OnClickListener() {
+            @Override public void onClick(View v) { requestNeededPermissions(); }
+        }).setTextColor(rtOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+
+        boolean ovOk = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        addSettingRow(box, "3. Overlay (Alerts over CarPlay/Maps)", ovOk ? "Allowed" : "Enable", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Throwable ignored) {}
+            }
+        }).setTextColor(ovOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+
+        boolean wsOk = Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(this);
+        addSettingRow(box, "4. Brightness & Night Dimmer", wsOk ? "Allowed" : "Enable", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Throwable ignored) {}
+            }
+        }).setTextColor(wsOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+
+        addSettingRow(box, "5. Media Notification Access", "Open Settings", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Throwable ignored) {}
+            }
+        }).setTextColor(CockpitTheme.ACCENT_BRONZE);
+
+        boolean batOk = isBatteryUnrestricted();
+        addSettingRow(box, "6. Background / Restart Persistence", batOk ? "Unrestricted" : "Allow", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Throwable ignored) {
+                    try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Throwable ignored2) {}
+                }
+            }
+        }).setTextColor(batOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+
+        String proj = AppsLauncherHelper.findInstalledProjectionApp(this);
+        addSettingRow(box, "7. CarPlay / Android Auto Bridge",
+                proj.isEmpty() ? "Install ZLink/HUR" : "Detected",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { AppsLauncherHelper.launchCarPlayOrAndroidAuto(MainActivity.this); }
+                }).setTextColor(proj.isEmpty() ? CockpitTheme.INK_SECONDARY : CockpitTheme.ACCENT_SAGE);
+
+        TextView close = CockpitTheme.touchAction(this, "Done", 12.5f, CockpitTheme.ACCENT_BRONZE, true);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = CockpitTheme.dp(this, 14f);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        box.addView(close, clp);
+
+        sv.addView(box);
+        dlg.setContentView(sv);
+        dlg.show();
     }
 
     private void showDeviceDiagnosticsDialog() {

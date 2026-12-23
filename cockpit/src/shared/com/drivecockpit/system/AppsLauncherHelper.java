@@ -309,4 +309,61 @@ public final class AppsLauncherHelper {
         }
         Toast.makeText(c, pkg + " is unavailable", Toast.LENGTH_SHORT).show();
     }
+
+    /**
+     * Universally detects & launches whichever CarPlay / Android Auto projection app
+     * is installed on the head unit (CarLetter, ZLink, TLink, AutoKit, Headunit Reloaded, etc.).
+     */
+    public static boolean launchCarPlayOrAndroidAuto(Context c) {
+        if (c == null) return false;
+        String[][] known = {
+                {"com.carletter.car", "com.carletter.car.ui.CarletterActivity"},
+                {"com.zjinnova.zlink", ""},
+                {"com.zjinnova.zlink5", ""},
+                {"com.tlink", ""},
+                {"com.tlink.app", ""},
+                {"cn.manstep.phonemirrorBox", ""},
+                {"gb.xxy.hr", ""},
+                {"com.suding.speedplay", ""},
+                {"com.carlink", ""}
+        };
+        PackageManager pm = c.getPackageManager();
+        for (String[] pair : known) {
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pair[0]);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    c.startActivity(launch);
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+            if (!pair[1].isEmpty()) {
+                try {
+                    Intent explicit = new Intent(Intent.ACTION_MAIN);
+                    explicit.setComponent(new ComponentName(pair[0], pair[1]));
+                    explicit.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    c.startActivity(explicit);
+                    return true;
+                } catch (Throwable ignored) {}
+            }
+        }
+        Toast.makeText(c, "No CarPlay / Android Auto app installed", Toast.LENGTH_SHORT).show();
+        return false;
+    }
+
+    public static String findInstalledProjectionApp(Context c) {
+        if (c == null) return "";
+        String[] pkgs = {
+                "com.carletter.car", "com.zjinnova.zlink", "com.zjinnova.zlink5",
+                "com.tlink", "com.tlink.app", "cn.manstep.phonemirrorBox",
+                "gb.xxy.hr", "com.suding.speedplay", "com.carlink"
+        };
+        PackageManager pm = c.getPackageManager();
+        for (String pkg : pkgs) {
+            try {
+                if (pm.getLaunchIntentForPackage(pkg) != null) return pkg;
+            } catch (Throwable ignored) {}
+        }
+        return "";
+    }
 }
