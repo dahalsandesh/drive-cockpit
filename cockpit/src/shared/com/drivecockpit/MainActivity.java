@@ -137,6 +137,11 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private TextView tvProTripStats;
     private TextView tvProObdStatus;
     private ObdLiveClusterView obdClusterView;
+    private View proDetailContainer;
+    private TextView tvProTabSport;
+    private TextView tvProTabDetail;
+    private TextView tvProDetailSensors;
+    private boolean proDetailMode = false;
     private TextView tvProObdToggle;
     private TextView tvProObdDemo;
     private TextView tvProObdDtcs;
@@ -144,6 +149,12 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private TextView tvProHwLine;
     private TextView tvHomeCarName;
     private TextView tvHomeAlertPill;
+    private TextView tvHomeObdStrip;
+    private FrameLayout criticalAlertBanner;
+    private TextView tvCriticalTitle;
+    private TextView tvCriticalAdvice;
+    private String lastCriticalCodeShown = "";
+    private long lastCriticalShownMs = 0L;
 
     // Camera overlay
     private FrameLayout cameraOverlay;
@@ -221,10 +232,11 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         applyVisibilitySettings();
         registerPackageRefreshReceiver();
         startAndBindVoiceService();
+        // Delay OBD BT auto-connect by 6s so wireless CarPlay / Android Auto handshake finishes cleanly first
         if (obdClient.isEnabled() && obdClient.isAutoReconnect()) {
             handler.postDelayed(new Runnable() {
                 @Override public void run() { obdClient.autoConnectIfEnabled(MainActivity.this); }
-            }, 1500L);
+            }, 6000L);
         }
         if (!uiPrefs.getBoolean(KEY_SETUP_SHOWN, false)) {
             uiPrefs.edit().putBoolean(KEY_SETUP_SHOWN, true).apply();
@@ -509,6 +521,52 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         rootFrame.addView(blackoutOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // Proper dismissible CRITICAL danger warning overlay (overheat, critical battery, misfire DTC)
+        criticalAlertBanner = new FrameLayout(this);
+        criticalAlertBanner.setVisibility(View.GONE);
+        LinearLayout alertCard = new LinearLayout(this);
+        alertCard.setOrientation(LinearLayout.HORIZONTAL);
+        alertCard.setGravity(Gravity.CENTER_VERTICAL);
+        alertCard.setBackground(CockpitTheme.borderlessSurface(0xF23A1210, 12f, this));
+        int ap = CockpitTheme.dp(this, 14f);
+        alertCard.setPadding(ap, CockpitTheme.dp(this, 11f), ap, CockpitTheme.dp(this, 11f));
+
+        LinearLayout alertTextCol = new LinearLayout(this);
+        alertTextCol.setOrientation(LinearLayout.VERTICAL);
+        tvCriticalTitle = CockpitTheme.label(this, "CRITICAL ALERT", 13.5f, 0xFFFFD6D6, CockpitTheme.FONT_MEDIUM);
+        tvCriticalTitle.setLetterSpacing(0.08f);
+        tvCriticalAdvice = CockpitTheme.label(this, "Pull over safely", 11.5f, 0xFFE6B5B2, CockpitTheme.FONT_LIGHT);
+        alertTextCol.addView(tvCriticalTitle);
+        alertTextCol.addView(tvCriticalAdvice);
+        alertCard.addView(alertTextCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnViewCluster = CockpitTheme.touchAction(this, "Cluster", 11.5f, 0xFFFFD6D6, true);
+        btnViewCluster.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                criticalAlertBanner.setVisibility(View.GONE);
+                enableProAndShow();
+            }
+        });
+        alertCard.addView(btnViewCluster);
+
+        TextView btnDismiss = CockpitTheme.touchAction(this, "Dismiss", 11.5f, CockpitTheme.INK_PRIMARY, true);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dLp.leftMargin = CockpitTheme.dp(this, 8f);
+        btnDismiss.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { criticalAlertBanner.setVisibility(View.GONE); }
+        });
+        alertCard.addView(btnDismiss, dLp);
+
+        FrameLayout.LayoutParams cabLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        cabLp.leftMargin = CockpitTheme.dp(this, 24f);
+        cabLp.rightMargin = CockpitTheme.dp(this, 24f);
+        cabLp.topMargin = CockpitTheme.dp(this, 14f);
+        criticalAlertBanner.addView(alertCard, cabLp);
+        rootFrame.addView(criticalAlertBanner, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
         return rootFrame;
     }
 
@@ -682,6 +740,22 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         mediaStrip.addView(ctrlLine, clp);
         infoCol.addView(mediaStrip);
 
+        // Dynamic Home luxury OBD micro-strip: hidden when OBD off/disconnected, appears silently when live!
+        tvHomeObdStrip = CockpitTheme.label(this, "", 10.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_MEDIUM);
+        tvHomeObdStrip.setLetterSpacing(0.10f);
+        tvHomeObdStrip.setGravity(Gravity.CENTER);
+        tvHomeObdStrip.setPadding(0, CockpitTheme.dp(this, 6f), 0, CockpitTheme.dp(this, 6f));
+        tvHomeObdStrip.setVisibility(View.GONE);
+        tvHomeObdStrip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                proDetailMode = false;
+                applyProSubView();
+                enableProAndShow();
+            }
+        });
+        infoCol.addView(tvHomeObdStrip, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         infoCol.addView(CockpitTheme.hDivider(this), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
 
@@ -830,71 +904,48 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         return page;
     }
 
+    private void applyProSubView() {
+        if (obdClusterView != null) obdClusterView.setVisibility(proDetailMode ? View.GONE : View.VISIBLE);
+        if (proDetailContainer != null) proDetailContainer.setVisibility(proDetailMode ? View.VISIBLE : View.GONE);
+        if (tvProTabSport != null) tvProTabSport.setTextColor(proDetailMode ? CockpitTheme.INK_FAINT : CockpitTheme.INK_PRIMARY);
+        if (tvProTabDetail != null) tvProTabDetail.setTextColor(proDetailMode ? CockpitTheme.INK_PRIMARY : CockpitTheme.INK_FAINT);
+    }
+
     private View buildProDrivePage() {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(CockpitTheme.dp(this, 8f), CockpitTheme.dp(this, 6f),
-                CockpitTheme.dp(this, 8f), CockpitTheme.dp(this, 6f));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF050505);
 
-        tvProHwLine = CockpitTheme.label(this, "Pro Telemetry Active", 11f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_LIGHT);
-        LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hlLp.bottomMargin = CockpitTheme.dp(this, 6f);
-        col.addView(tvProHwLine, hlLp);
+        // Razor-minimal top header: SPORT | DETAIL tabs on left, Demo | On/Off | Connect on right
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(CockpitTheme.dp(this, 14f), CockpitTheme.dp(this, 4f),
+                CockpitTheme.dp(this, 14f), CockpitTheme.dp(this, 4f));
 
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        gForceView = new GForceTiltView(this);
-        LinearLayout.LayoutParams gfLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.35f);
-        gfLp.rightMargin = CockpitTheme.dp(this, 10f);
-        topRow.addView(gForceView, gfLp);
-
-        LinearLayout tripCard = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
-        tripCard.addView(CockpitTheme.microLabel(this, "PRO TRIP & INCLINE", CockpitTheme.INK_SECONDARY));
-
-        tvProTripStats = CockpitTheme.label(this, "Trip 0.00 km   •   Odo 0.0 km\nAvg 0 km/h   •   Max 0 km/h",
-                12.5f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_LIGHT);
-        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        tsLp.topMargin = CockpitTheme.dp(this, 6f);
-        tripCard.addView(tvProTripStats, tsLp);
-
-        LinearLayout tripBtns = new LinearLayout(this);
-        tripBtns.setOrientation(LinearLayout.HORIZONTAL);
-        addProAction(tripBtns, "Calibrate Flat", true, 1f, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                telemetry.calibrateFlat();
-                Toast.makeText(MainActivity.this, "Inclinometer zeroed", Toast.LENGTH_SHORT).show();
-            }
+        tvProTabSport = CockpitTheme.touchAction(this, "SPORT", 10.5f, CockpitTheme.INK_PRIMARY, false);
+        tvProTabSport.setLetterSpacing(0.18f);
+        tvProTabSport.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { proDetailMode = false; applyProSubView(); }
         });
-        addProAction(tripBtns, "Save Trip", false, 0.85f, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean saved = telemetry.saveTripIfMeaningful(true);
-                refreshProTripHistory();
-                Toast.makeText(MainActivity.this, saved ? "Trip saved" : "Drive 50m+ first", Toast.LENGTH_SHORT).show();
-            }
+        hdr.addView(tvProTabSport);
+
+        TextView sep = CockpitTheme.label(this, "·", 12f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
+        hdr.addView(sep);
+
+        tvProTabDetail = CockpitTheme.touchAction(this, "DETAIL", 10.5f, CockpitTheme.INK_FAINT, false);
+        tvProTabDetail.setLetterSpacing(0.18f);
+        tvProTabDetail.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { proDetailMode = true; applyProSubView(); }
         });
-        addProAction(tripBtns, "Reset", false, 0.7f, new View.OnClickListener() {
-            @Override public void onClick(View v) { telemetry.resetTripCounters(); }
-        });
-        tripCard.addView(tripBtns);
+        hdr.addView(tvProTabDetail);
 
-        topRow.addView(tripCard, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, CockpitTheme.dp(this, 195f));
-        trLp.bottomMargin = CockpitTheme.dp(this, 10f);
-        col.addView(topRow, trLp);
+        tvProObdStatus = CockpitTheme.label(this, obdClient.data.status, 10.5f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
+        tvProObdStatus.setGravity(Gravity.CENTER);
+        tvProObdStatus.setSingleLine(true);
+        tvProObdStatus.setEllipsize(TextUtils.TruncateAt.END);
+        hdr.addView(tvProObdStatus, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        LinearLayout botRow = new LinearLayout(this);
-        botRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        LinearLayout obdCard = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
-        LinearLayout obdHdr = new LinearLayout(this);
-        obdHdr.setOrientation(LinearLayout.HORIZONTAL);
-        obdHdr.setGravity(Gravity.CENTER_VERTICAL);
-        obdHdr.addView(CockpitTheme.microLabel(this, "OBD-II LIVE CLUSTER", CockpitTheme.INK_SECONDARY),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         tvProObdDemo = CockpitTheme.touchAction(this,
                 obdClient.isDemoRunning() ? "Stop" : "Demo", 10.5f,
                 obdClient.isDemoRunning() ? CockpitTheme.ACCENT_AMBER : CockpitTheme.INK_SECONDARY, true);
@@ -909,7 +960,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 refreshObdToggleText();
             }
         });
-        obdHdr.addView(tvProObdDemo);
+        hdr.addView(tvProObdDemo);
+
         tvProObdToggle = CockpitTheme.touchAction(this,
                 obdClient.isEnabled() ? "On" : "Off", 10.5f,
                 obdClient.isEnabled() ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_SECONDARY, true);
@@ -927,7 +979,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 refreshObdToggleText();
             }
         });
-        obdHdr.addView(tvProObdToggle, togLp);
+        hdr.addView(tvProObdToggle, togLp);
+
         TextView btnObd = CockpitTheme.touchAction(this, "Connect", 10.5f, CockpitTheme.ACCENT_BRONZE, true);
         LinearLayout.LayoutParams bObdLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -935,26 +988,57 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         btnObd.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showObdDevicePicker(); }
         });
-        obdHdr.addView(btnObd, bObdLp);
-        obdCard.addView(obdHdr);
+        hdr.addView(btnObd, bObdLp);
+        root.addView(hdr);
 
-        tvProObdStatus = CockpitTheme.label(this, obdClient.data.status, 10.5f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
-        tvProObdStatus.setSingleLine(true);
-        tvProObdStatus.setEllipsize(TextUtils.TruncateAt.END);
-        obdCard.addView(tvProObdStatus);
+        root.addView(CockpitTheme.hDivider(this), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
 
+        // 1. Default SPORT view: Full-bleed Porsche 911 / Taycan 3-dial precision cluster
+        FrameLayout body = new FrameLayout(this);
         obdClusterView = new ObdLiveClusterView(this);
-        LinearLayout.LayoutParams omLp = new LinearLayout.LayoutParams(
+        obdClusterView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { proDetailMode = true; applyProSubView(); }
+        });
+        body.addView(obdClusterView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 2. DETAIL view: Clean Swiss-typography sensor table + DTC + Incline + Trip Logbook
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(CockpitTheme.dp(this, 12f), CockpitTheme.dp(this, 8f),
+                CockpitTheme.dp(this, 12f), CockpitTheme.dp(this, 8f));
+        col.setVisibility(View.GONE);
+        proDetailContainer = col;
+
+        tvProHwLine = CockpitTheme.label(this, "Hardware Telemetry", 10.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_LIGHT);
+        LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hlLp.bottomMargin = CockpitTheme.dp(this, 6f);
+        col.addView(tvProHwLine, hlLp);
+
+        LinearLayout midRow = new LinearLayout(this);
+        midRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Left: Extended OBD-II Sensor Sheet + DTC Scan/Clear
+        LinearLayout sensorCard = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
+        sensorCard.addView(CockpitTheme.microLabel(this, "LIVE ECU SENSORS & DIAGNOSTICS", CockpitTheme.INK_SECONDARY));
+        ScrollView sensSv = new ScrollView(this);
+        tvProDetailSensors = CockpitTheme.label(this, "Connect ELM327 v1.5 or tap Demo to inspect all sensor PIDs.",
+                11.8f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_LIGHT);
+        tvProDetailSensors.setLineSpacing(CockpitTheme.dp(this, 3f), 1.0f);
+        sensSv.addView(tvProDetailSensors);
+        LinearLayout.LayoutParams ssvLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        omLp.topMargin = CockpitTheme.dp(this, 4f);
-        obdCard.addView(obdClusterView, omLp);
+        ssvLp.topMargin = CockpitTheme.dp(this, 8f);
+        sensorCard.addView(sensSv, ssvLp);
 
         LinearLayout obdBtns = new LinearLayout(this);
         obdBtns.setOrientation(LinearLayout.HORIZONTAL);
         obdBtns.setGravity(Gravity.CENTER_VERTICAL);
         tvProObdDtcs = CockpitTheme.label(this, "DTC: --", 10.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_LIGHT);
         obdBtns.addView(tvProObdDtcs, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        addProAction(obdBtns, "Scan DTC", false, 0.7f, new View.OnClickListener() {
+        addProAction(obdBtns, "Scan DTC", false, 0.55f, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (!obdClient.data.connected) {
                     Toast.makeText(MainActivity.this, "Connect OBD-II adapter first", Toast.LENGTH_SHORT).show();
@@ -964,7 +1048,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 Toast.makeText(MainActivity.this, "Scanning engine fault codes...", Toast.LENGTH_SHORT).show();
             }
         });
-        addProAction(obdBtns, "Clear", false, 0.5f, new View.OnClickListener() {
+        addProAction(obdBtns, "Clear", false, 0.4f, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (!obdClient.data.connected) return;
                 new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -980,26 +1064,71 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         .show();
             }
         });
-        obdCard.addView(obdBtns);
+        sensorCard.addView(obdBtns);
 
-        LinearLayout.LayoutParams ocLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        ocLp.rightMargin = CockpitTheme.dp(this, 10f);
-        botRow.addView(obdCard, ocLp);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f);
+        scLp.rightMargin = CockpitTheme.dp(this, 10f);
+        midRow.addView(sensorCard, scLp);
 
-        LinearLayout histCard = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
-        histCard.addView(CockpitTheme.microLabel(this, "TRIP LOGBOOK", CockpitTheme.INK_SECONDARY));
+        // Right: Inclinometer + Trip & Logbook
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+
+        gForceView = new GForceTiltView(this);
+        LinearLayout.LayoutParams gfLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, CockpitTheme.dp(this, 148f));
+        gfLp.bottomMargin = CockpitTheme.dp(this, 8f);
+        rightCol.addView(gForceView, gfLp);
+
+        LinearLayout tripCard = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
+        tvProTripStats = CockpitTheme.label(this, "Trip 0.00 km   •   Odo 0.0 km\nAvg 0 km/h   •   Max 0 km/h",
+                11.5f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_LIGHT);
+        tripCard.addView(tvProTripStats);
+
+        LinearLayout tripBtns = new LinearLayout(this);
+        tripBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tbLp.topMargin = CockpitTheme.dp(this, 6f);
+        addProAction(tripBtns, "Calibrate", true, 1f, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                telemetry.calibrateFlat();
+                Toast.makeText(MainActivity.this, "Inclinometer zeroed", Toast.LENGTH_SHORT).show();
+            }
+        });
+        addProAction(tripBtns, "Save Trip", false, 0.9f, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean saved = telemetry.saveTripIfMeaningful(true);
+                refreshProTripHistory();
+                Toast.makeText(MainActivity.this, saved ? "Trip saved" : "Drive 50m+ first", Toast.LENGTH_SHORT).show();
+            }
+        });
+        addProAction(tripBtns, "Reset", false, 0.7f, new View.OnClickListener() {
+            @Override public void onClick(View v) { telemetry.resetTripCounters(); }
+        });
+        tripCard.addView(tripBtns, tbLp);
+
         ScrollView sv = new ScrollView(this);
-        tvProTripHistory = CockpitTheme.label(this, "No trips logged yet.", 11.5f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_LIGHT);
+        tvProTripHistory = CockpitTheme.label(this, "No trips logged yet.", 10.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_LIGHT);
         sv.addView(tvProTripHistory);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         svLp.topMargin = CockpitTheme.dp(this, 6f);
-        histCard.addView(sv, svLp);
+        tripCard.addView(sv, svLp);
 
-        botRow.addView(histCard, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        col.addView(botRow, new LinearLayout.LayoutParams(
+        rightCol.addView(tripCard, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        return col;
+        midRow.addView(rightCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+        col.addView(midRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        body.addView(col, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        root.addView(body, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        applyProSubView();
+        return root;
     }
 
     private View buildBottomDock() {
@@ -1269,6 +1398,23 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 }
             }
 
+            if (tvHomeObdStrip != null) {
+                ObdClient.ObdData odHome = obdClient.data;
+                if (odHome.connected) {
+                    String rpm = odHome.rpm >= 0 ? String.format(Locale.ROOT, "%,d RPM", odHome.rpm) : "-- RPM";
+                    String gr = odHome.estimatedGear != null ? odHome.estimatedGear : "--";
+                    String ect = odHome.coolantC > -100 ? (odHome.coolantC + "°C") : "--°C";
+                    String v = odHome.batteryV > 0f ? String.format(Locale.ROOT, "%.1fV", odHome.batteryV) : "--V";
+                    String fl = odHome.fuelLevelPct >= 0 ? (odHome.fuelLevelPct + "% FUEL") : "";
+                    String line = rpm + "   ·   " + gr + "   ·   " + ect + "   ·   " + v
+                            + (fl.isEmpty() ? "" : ("   ·   " + fl));
+                    tvHomeObdStrip.setText(line);
+                    tvHomeObdStrip.setVisibility(View.VISIBLE);
+                } else {
+                    tvHomeObdStrip.setVisibility(View.GONE);
+                }
+            }
+
             if (tvHomeAlertPill != null) {
                 ObdClient.ObdData odHome = obdClient.data;
                 if (odHome.connected) {
@@ -1278,6 +1424,15 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         tvHomeAlertPill.setBackground(CockpitTheme.borderlessSurface(0xE07A1C1C, 14f, this));
                         tvHomeAlertPill.setTextColor(0xFFFFD6D6);
                         tvHomeAlertPill.setVisibility(View.VISIBLE);
+                        if (criticalAlertBanner != null
+                                && (!top.code.equals(lastCriticalCodeShown) || (now - lastCriticalShownMs) > 60_000L)) {
+                            lastCriticalCodeShown = top.code;
+                            lastCriticalShownMs = now;
+                            tvCriticalTitle.setText("⚠  " + top.title);
+                            tvCriticalAdvice.setText(top.advice);
+                            criticalAlertBanner.setVisibility(View.VISIBLE);
+                            playCriticalDoubleChime();
+                        }
                     } else if (top.severity == ObdAlertEngine.Severity.WARN) {
                         tvHomeAlertPill.setText("▲  " + top.title);
                         tvHomeAlertPill.setBackground(CockpitTheme.borderlessSurface(0xD85A3F14, 14f, this));
@@ -1285,9 +1440,16 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         tvHomeAlertPill.setVisibility(View.VISIBLE);
                     } else {
                         tvHomeAlertPill.setVisibility(View.GONE);
+                        if (criticalAlertBanner != null && criticalAlertBanner.getVisibility() == View.VISIBLE) {
+                            criticalAlertBanner.setVisibility(View.GONE);
+                            lastCriticalCodeShown = "";
+                        }
                     }
                 } else {
                     tvHomeAlertPill.setVisibility(View.GONE);
+                    if (criticalAlertBanner != null && criticalAlertBanner.getVisibility() == View.VISIBLE) {
+                        criticalAlertBanner.setVisibility(View.GONE);
+                    }
                 }
             }
 
@@ -1339,7 +1501,10 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             tvProObdStatus.setText(od.status);
             tvProObdStatus.setTextColor(od.connected ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_FAINT);
             if (obdClusterView != null) {
-                obdClusterView.updateState(od, telemetry.longG, vehicleProfile.getTransmission());
+                obdClusterView.updateState(od, displaySpeedKmh, telemetry.longG, vehicleProfile.getTransmission());
+            }
+            if (proDetailMode && tvProDetailSensors != null) {
+                tvProDetailSensors.setText(formatDetailSensors(od));
             }
             if (tvProObdDtcs != null) {
                 List<String> dtcs = od.dtcCodes;
@@ -1941,6 +2106,58 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                     df.format(new Date(r.startMs)), r.distanceKm, r.avgSpeedKmh, r.maxSpeedKmh));
         }
         tvProTripHistory.setText(sb.toString());
+    }
+
+    private void playCriticalDoubleChime() {
+        try {
+            final ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, 65);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 320);
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { try { tg.release(); } catch (Throwable ignored) {} }
+            }, 520);
+        } catch (Throwable ignored) {}
+    }
+
+    private String formatDetailSensors(ObdClient.ObdData od) {
+        if (od == null || !od.connected) {
+            return "OBD-II Standby\n\nConnect your ELM327 v1.5 Bluetooth / Wi-Fi adapter or tap Demo to inspect live ECU sensor PIDs.";
+        }
+        String rt = od.engineRuntimeSec >= 0 ? String.format(Locale.ROOT, "%dm %02ds", od.engineRuntimeSec / 60, od.engineRuntimeSec % 60) : "--";
+        return String.format(Locale.ROOT,
+                "RPM                 %s\n"
+                        + "ECU Speed           %s\n"
+                        + "Gear                %s\n"
+                        + "Coolant Temp        %s\n"
+                        + "Oil Temp            %s\n"
+                        + "Battery Voltage     %s\n"
+                        + "Fuel Level          %s\n"
+                        + "Throttle            %s\n"
+                        + "Engine Load         %s\n"
+                        + "Intake Air Temp     %s\n"
+                        + "Timing Advance      %s\n"
+                        + "MAF Airflow         %s\n"
+                        + "Fuel Trim STFT      %s\n"
+                        + "Fuel Trim LTFT      %s\n"
+                        + "Barometric          %s\n"
+                        + "Engine Runtime      %s\n"
+                        + "Protocol            %s",
+                od.rpm >= 0 ? String.format(Locale.ROOT, "%,d RPM", od.rpm) : "--",
+                od.ecuSpeedKmh >= 0 ? (od.ecuSpeedKmh + " km/h") : "--",
+                od.estimatedGear != null ? od.estimatedGear : "--",
+                od.coolantC > -100 ? (od.coolantC + " °C") : "--",
+                od.oilTempC > -100 ? (od.oilTempC + " °C") : "--",
+                od.batteryV > 0f ? String.format(Locale.ROOT, "%.1f V", od.batteryV) : "--",
+                od.fuelLevelPct >= 0 ? (od.fuelLevelPct + " %") : "--",
+                od.throttlePct >= 0 ? (od.throttlePct + " %") : "--",
+                od.engineLoadPct >= 0 ? (od.engineLoadPct + " %") : "--",
+                od.intakeAirC > -100 ? (od.intakeAirC + " °C") : "--",
+                od.timingAdvDeg > -100 ? (od.timingAdvDeg + "°") : "--",
+                od.mafGps >= 0f ? String.format(Locale.ROOT, "%.1f g/s", od.mafGps) : "--",
+                od.stftPct > -100 ? (od.stftPct + " %") : "--",
+                od.ltftPct > -100 ? (od.ltftPct + " %") : "--",
+                od.baroKpa > 0 ? (od.baroKpa + " kPa") : "--",
+                rt,
+                od.protocolName != null && !od.protocolName.isEmpty() ? od.protocolName : "Auto");
     }
 
     private void refreshObdToggleText() {

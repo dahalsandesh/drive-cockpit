@@ -70,6 +70,13 @@ public class ObdClient {
         public volatile int throttlePct = -1;
         public volatile int fuelLevelPct = -1;
         public volatile int intakeAirC = -999;
+        public volatile int timingAdvDeg = -999;
+        public volatile float mafGps = -1f;
+        public volatile int engineRuntimeSec = -1;
+        public volatile int baroKpa = -1;
+        public volatile int stftPct = -999;
+        public volatile int ltftPct = -999;
+        public volatile int oilTempC = -999;
         public volatile int simBrakePct = -1;
         public volatile String estimatedGear = "--";
         public volatile int reconnectAttempts;
@@ -414,6 +421,13 @@ public class ObdClient {
                     data.fuelLevelPct = fuel;
                     data.batteryV = volt;
                     data.intakeAirC = 36 + (ect > 100 ? 12 : 0);
+                    data.timingAdvDeg = Math.round(12f + (rpm - 800) / 380f);
+                    data.mafGps = 2.6f + (rpm / 1000f) * (thr / 100f) * 14.5f;
+                    data.engineRuntimeSec = Math.round(t * 25f) + 420;
+                    data.baroKpa = 87; // ~1,300m Kathmandu valley altitude
+                    data.stftPct = Math.round(2f * (float) Math.sin(t * 0.7f));
+                    data.ltftPct = 1;
+                    data.oilTempC = ect + 5;
                     data.estimatedGear = estimateGear(rpm, spd, transmissionMode);
                     data.dtcCodes = dtcs;
                     data.lastUpdateMs = System.currentTimeMillis();
@@ -456,6 +470,13 @@ public class ObdClient {
         data.throttlePct = -1;
         data.fuelLevelPct = -1;
         data.intakeAirC = -999;
+        data.timingAdvDeg = -999;
+        data.mafGps = -1f;
+        data.engineRuntimeSec = -1;
+        data.baroKpa = -1;
+        data.stftPct = -999;
+        data.ltftPct = -999;
+        data.oilTempC = -999;
         data.simBrakePct = -1;
         data.estimatedGear = "--";
         data.adapterVersion = "";
@@ -705,6 +726,43 @@ public class ObdClient {
                         data.fuelLevelPct = (fuelB[0] * 100) / 255;
                         missCounts.put("012F", 0);
                     } else bumpMiss(missCounts, "012F");
+                }
+            }
+            if (cycle % 10 == 2) {
+                if (shouldPoll(missCounts, "010E")) {
+                    int[] b = queryBytes(in, out, "010E", 0x41, 0x0E);
+                    if (b != null && b.length >= 1) { data.timingAdvDeg = Math.round(b[0] / 2f - 64f); missCounts.put("010E", 0); }
+                    else bumpMiss(missCounts, "010E");
+                }
+                if (shouldPoll(missCounts, "0110")) {
+                    int[] b = queryBytes(in, out, "0110", 0x41, 0x10);
+                    if (b != null && b.length >= 2) { data.mafGps = ((b[0] * 256) + b[1]) / 100f; missCounts.put("0110", 0); }
+                    else bumpMiss(missCounts, "0110");
+                }
+                if (shouldPoll(missCounts, "0133")) {
+                    int[] b = queryBytes(in, out, "0133", 0x41, 0x33);
+                    if (b != null && b.length >= 1) { data.baroKpa = b[0]; missCounts.put("0133", 0); }
+                    else bumpMiss(missCounts, "0133");
+                }
+                if (shouldPoll(missCounts, "0106")) {
+                    int[] b = queryBytes(in, out, "0106", 0x41, 0x06);
+                    if (b != null && b.length >= 1) { data.stftPct = Math.round((b[0] - 128) * 100f / 128f); missCounts.put("0106", 0); }
+                    else bumpMiss(missCounts, "0106");
+                }
+                if (shouldPoll(missCounts, "0107")) {
+                    int[] b = queryBytes(in, out, "0107", 0x41, 0x07);
+                    if (b != null && b.length >= 1) { data.ltftPct = Math.round((b[0] - 128) * 100f / 128f); missCounts.put("0107", 0); }
+                    else bumpMiss(missCounts, "0107");
+                }
+                if (shouldPoll(missCounts, "015C")) {
+                    int[] b = queryBytes(in, out, "015C", 0x41, 0x5C);
+                    if (b != null && b.length >= 1) { data.oilTempC = b[0] - 40; missCounts.put("015C", 0); }
+                    else bumpMiss(missCounts, "015C");
+                }
+                if (shouldPoll(missCounts, "011F")) {
+                    int[] b = queryBytes(in, out, "011F", 0x41, 0x1F);
+                    if (b != null && b.length >= 2) { data.engineRuntimeSec = (b[0] * 256) + b[1]; missCounts.put("011F", 0); }
+                    else bumpMiss(missCounts, "011F");
                 }
             }
 

@@ -388,6 +388,23 @@ public class VerifyHeadUnit {
                         && ma.contains("ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
                 "Missing Setup Wizard takeover checklist");
 
+        check("77_extra_obd_pids",
+                obdSrc.contains("010E") && obdSrc.contains("0110") && obdSrc.contains("0133")
+                        && obdSrc.contains("0106") && obdSrc.contains("0107") && obdSrc.contains("015C"),
+                "Missing extra OBD-II PIDs");
+
+        check("78_porsche_sport_detail_and_critical_popup",
+                ma.contains("tvProTabSport") && ma.contains("tvProTabDetail")
+                        && ma.contains("criticalAlertBanner") && ma.contains("playCriticalDoubleChime")
+                        && ma.contains("tvHomeObdStrip") && ma.contains("6000L"),
+                "Missing Sport/Detail, critical popup, Home strip, or 6s CarPlay delay");
+
+        String clSrc = Files.readString(Paths.get(shared + "/ui/ObdLiveClusterView.java"));
+        check("79_cluster_3dial_idle_throttle",
+                clSrc.contains("drawTachHeroDial") && clSrc.contains("drawSpeedDial")
+                        && clSrc.contains("drawAuxDial") && clSrc.contains("slowTick"),
+                "Missing 3-dial cluster or idle throttle");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }
