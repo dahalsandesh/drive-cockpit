@@ -1,0 +1,46 @@
+# Build outputs & APKs
+dist/
+cockpit/build/
+*.apk
+*.apk.idsig
+*.aab
+*.dex
+*.class
+
+# Local signing keystores (never commit keys!)
+*.keystore
+*.jks
+local.properties
+
+# Large local voice models & downloaded AARs/archives
+libs_voice/
+models_sherpa/
+unused_sherpa_libs/
+*.zip
+*.aar
+*.tar.gz
+*.onnx
+
+# Device-specific private backups, pulled system apps & diagnostic dumps
+backups/
+pulled_apks/
+pulled_vdex/
+extracted_dex/
+research_fly/
+EcoSport_OneShot/
+device_snapshot/
+device_report.json
+reports/
+assets_gen/
+inspector/
+server/
+deploy_tomorrow.sh
+finish_sherpa_wireless.sh
+
+# OS / IDE / temp
+.DS_Store
+.idea/
+*.iml
+*.log
+*.swp
+*~

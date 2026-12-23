@@ -1,0 +1,56 @@
+turning volume up.	c_31d36125a736.ogg
+lowering volume.	c_8859eb088260.ogg
+muting audio.	c_735fed700dc3.ogg
+unmuting audio.	c_b9fc84073a7d.ogg
+playing next track.	c_fe8b2c1d4825.ogg
+playing previous track.	c_6a2e34e775f5.ogg
+pausing.	c_2a55f0a2289b.ogg
+resuming playback.	c_d2ce31929b5d.ogg
+going home.	c_aeaa17eb867e.ogg
+opening apps.	c_d9ba6b10843b.ogg
+opening camera.	c_2e5fa144b684.ogg
+closing camera.	c_f7fa0a8cb96e.ogg
+turning cooling fan on.	c_7345407953ca.ogg
+turning cooling fan off.	c_f54caeea929d.ogg
+dimming screen.	c_ed7c983e07c2.ogg
+brightening screen.	c_5ede052e4666.ogg
+turning wi-fi on.	c_2ce2fd288073.ogg
+turning wi-fi off.	c_c5df33441a6b.ogg
+turning bluetooth on.	c_0bd7fe66d85a.ogg
+turning bluetooth off.	c_fddfcf11366d.ogg
+turning display off.	c_364526885858.ogg
+waking display.	c_5c9097a119cf.ogg
+opening maps.	c_716ba7ee3e6e.ogg
+opening fm radio.	c_c8ac44556347.ogg
+opening music.	c_9944baefeaa1.ogg
+opening video player.	c_3b39af183ec6.ogg
+opening bluetooth audio.	c_7e40d32c39a7.ogg
+opening carplay.	c_9ebe9a6dc8a0.ogg
+opening phone.	c_307c7713ee86.ogg
+opening gallery.	c_fd8b4af0c4e1.ogg
+opening files.	c_33b066043608.ogg
+opening sound equalizer.	c_11ad9c9c30ee.ogg
+opening settings.	c_a5cfa2b1ceb6.ogg
+opening vehicle tools.	c_714d50b847f6.ogg
+opening aux.	c_4609175bbb85.ogg
+opening youtube.	c_b6c7f42193ea.ogg
+opening browser.	c_81f291259e20.ogg
+opening play store.	c_8a900ac5390a.ogg
+opening spotify.	c_ea3807425990.ogg
+turning the cooling fan on now.	c_491375d5e49f.ogg
+okay, cancelled.	c_1ed10554e556.ogg
+anytime! just say hey car whenever you need me. drive safe.	c_d1d55b320358.ogg
+hello! i'm your ecosport co-pilot, ready hands-free. need music, fm radio, or navigation?	c_8f9c95f50337.ogg
+running smooth and quiet! how is the drive going? let me know if you want music or directions.	c_659e9a3aa10c.ogg
+i am your ford ecosport offline co-pilot. i run locally in your dash so i work without internet.	c_3058ee82aff9.ogg
+you're welcome! keep your eyes on the road and enjoy the drive.	c_fc8d66c01210.ogg
+sure, what song would you like me to play?	c_768f6fcdfb8b.ogg
+i couldn't catch that. try play fm, mute, open maps, or play a song.	c_71630772bfd8.ogg
+location saved for offline voice navigation.	c_fc5f48a6cf66.ogg
+i need a gps fix first before saving this location. try again outdoors.	c_74bfc84fc7c4.ogg
+why did the ecosport never get lost? because it always took the scenic route and trusted its co-pilot.	c_63afb649894e.ogg
+why don't traffic lights ever win an argument? because they keep changing their mind every thirty seconds.	c_6f6398181970.ogg
+what do you call a car that drives smoothly on mountain roads? an ecosport with zero rattles.	c_4fafc28d7540.ogg
+keep a gentle steady throttle around sixty kilometers per hour on highways for best fuel economy.	c_1017394ec651.ogg
+if you download your local city region inside google maps over wi-fi once, voice navigation works completely offline.	c_0913ecfbfd24.ogg
+you can say hey car, next song, or mute anytime even while maps or video is open on screen.	c_81c238aead6a.ogg
