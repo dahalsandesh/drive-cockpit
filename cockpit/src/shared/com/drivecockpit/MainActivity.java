@@ -6,6 +6,7 @@ import com.drivecockpit.config.VehicleProfile;
 import com.drivecockpit.data.TripStore;
 import com.drivecockpit.media.LocalAudioPlayer;
 import com.drivecockpit.media.MediaBridge;
+import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
 import com.drivecockpit.system.AppsLauncherHelper;
 import com.drivecockpit.system.HardwareBridge;
@@ -17,6 +18,7 @@ import com.drivecockpit.ui.CockpitTheme;
 import com.drivecockpit.ui.DigitalLuxuryClockView;
 import com.drivecockpit.ui.FallbackAppIconDrawable;
 import com.drivecockpit.ui.GForceTiltView;
+import com.drivecockpit.ui.ObdLiveClusterView;
 import com.drivecockpit.ui.TeslaDriveStageView;
 import com.drivecockpit.voice.CoPilotBrain;
 import com.drivecockpit.voice.OfflineTtsEngine;
@@ -132,12 +134,14 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private GForceTiltView gForceView;
     private TextView tvProTripStats;
     private TextView tvProObdStatus;
-    private TextView tvProObdMetrics;
+    private ObdLiveClusterView obdClusterView;
     private TextView tvProObdToggle;
+    private TextView tvProObdDemo;
     private TextView tvProObdDtcs;
     private TextView tvProTripHistory;
     private TextView tvProHwLine;
     private TextView tvHomeCarName;
+    private TextView tvHomeAlertPill;
 
     // Camera overlay
     private FrameLayout cameraOverlay;
@@ -299,6 +303,34 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             setBlackoutMode(true);
         } else if (type == CoPilotBrain.IntentType.DISPLAY_ON) {
             setBlackoutMode(false);
+        } else if (type == CoPilotBrain.IntentType.OBD_ENABLE) {
+            obdClient.setMode(ObdClient.MODE_BLUETOOTH);
+            obdClient.autoConnectIfEnabled(this);
+            enableProAndShow();
+        } else if (type == CoPilotBrain.IntentType.OBD_DISABLE) {
+            obdClient.setMode(ObdClient.MODE_DISABLED);
+            refreshObdToggleText();
+        } else if (type == CoPilotBrain.IntentType.OBD_DEMO) {
+            obdClient.startDemoSimulation();
+            enableProAndShow();
+        } else if (type == CoPilotBrain.IntentType.OBD_DTC_SCAN) {
+            if (obdClient.data.connected) obdClient.requestReadDtcs();
+            enableProAndShow();
+        } else if (type == CoPilotBrain.IntentType.OPEN_DIAGNOSTICS) {
+            enableProAndShow();
+        }
+    }
+
+    private void enableProAndShow() {
+        if (!proMode) {
+            proMode = true;
+            uiPrefs.edit().putBoolean(KEY_PRO_MODE, true).apply();
+            applyVisibilitySettings();
+        }
+        refreshObdToggleText();
+        if (proPageIndex >= 0 && workspacePager != null) {
+            closeCameraView();
+            workspacePager.goToPage(proPageIndex, true);
         }
     }
 
@@ -519,7 +551,28 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 if (proMode && proPageIndex >= 0) workspacePager.goToPage(proPageIndex, true);
             }
         });
-        carCol.addView(driveStageView, new LinearLayout.LayoutParams(
+        FrameLayout stageWrap = new FrameLayout(this);
+        stageWrap.addView(driveStageView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // Sleek floating OBD warning pill (invisible when nominal so Home stays calm & minimalist)
+        tvHomeAlertPill = CockpitTheme.label(this, "", 10.5f, 0xFFFFD8A8, CockpitTheme.FONT_MEDIUM);
+        tvHomeAlertPill.setLetterSpacing(0.08f);
+        tvHomeAlertPill.setPadding(CockpitTheme.dp(this, 11f), CockpitTheme.dp(this, 5f),
+                CockpitTheme.dp(this, 11f), CockpitTheme.dp(this, 5f));
+        tvHomeAlertPill.setBackground(CockpitTheme.borderlessSurface(0xCC5A241E, 14f, this));
+        tvHomeAlertPill.setVisibility(View.GONE);
+        tvHomeAlertPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { enableProAndShow(); }
+        });
+        FrameLayout.LayoutParams apLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        apLp.topMargin = CockpitTheme.dp(this, 10f);
+        apLp.rightMargin = CockpitTheme.dp(this, 10f);
+        stageWrap.addView(tvHomeAlertPill, apLp);
+
+        carCol.addView(stageWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         tvHomeCarName = CockpitTheme.microLabel(this, vehicleProfile.getVehicleName(), CockpitTheme.INK_FAINT);
@@ -830,11 +883,29 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         LinearLayout obdHdr = new LinearLayout(this);
         obdHdr.setOrientation(LinearLayout.HORIZONTAL);
         obdHdr.setGravity(Gravity.CENTER_VERTICAL);
-        obdHdr.addView(CockpitTheme.microLabel(this, "OBD-II ECU (ELM327)", CockpitTheme.INK_SECONDARY),
+        obdHdr.addView(CockpitTheme.microLabel(this, "OBD-II LIVE CLUSTER", CockpitTheme.INK_SECONDARY),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        tvProObdDemo = CockpitTheme.touchAction(this,
+                obdClient.isDemoRunning() ? "Stop" : "Demo", 10.5f,
+                obdClient.isDemoRunning() ? CockpitTheme.ACCENT_AMBER : CockpitTheme.INK_SECONDARY, true);
+        tvProObdDemo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (obdClient.isDemoRunning()) {
+                    obdClient.stopDemoSimulation();
+                    obdClient.disconnect();
+                } else {
+                    obdClient.startDemoSimulation();
+                }
+                refreshObdToggleText();
+            }
+        });
+        obdHdr.addView(tvProObdDemo);
         tvProObdToggle = CockpitTheme.touchAction(this,
-                obdClient.isEnabled() ? "On" : "Off", 11f,
+                obdClient.isEnabled() ? "On" : "Off", 10.5f,
                 obdClient.isEnabled() ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_SECONDARY, true);
+        LinearLayout.LayoutParams togLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        togLp.leftMargin = CockpitTheme.dp(this, 6f);
         tvProObdToggle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (obdClient.isEnabled()) {
@@ -846,8 +917,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 refreshObdToggleText();
             }
         });
-        obdHdr.addView(tvProObdToggle);
-        TextView btnObd = CockpitTheme.touchAction(this, "Connect", 11.5f, CockpitTheme.ACCENT_BRONZE, true);
+        obdHdr.addView(tvProObdToggle, togLp);
+        TextView btnObd = CockpitTheme.touchAction(this, "Connect", 10.5f, CockpitTheme.ACCENT_BRONZE, true);
         LinearLayout.LayoutParams bObdLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         bObdLp.leftMargin = CockpitTheme.dp(this, 6f);
@@ -857,17 +928,16 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         obdHdr.addView(btnObd, bObdLp);
         obdCard.addView(obdHdr);
 
-        tvProObdStatus = CockpitTheme.label(this, obdClient.data.status, 11f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
+        tvProObdStatus = CockpitTheme.label(this, obdClient.data.status, 10.5f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
         tvProObdStatus.setSingleLine(true);
         tvProObdStatus.setEllipsize(TextUtils.TruncateAt.END);
         obdCard.addView(tvProObdStatus);
 
-        tvProObdMetrics = CockpitTheme.label(this, "RPM: --   •   Coolant: --°C   •   Battery: --V",
-                12.5f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_LIGHT);
+        obdClusterView = new ObdLiveClusterView(this);
         LinearLayout.LayoutParams omLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        omLp.topMargin = CockpitTheme.dp(this, 8f);
-        obdCard.addView(tvProObdMetrics, omLp);
+        omLp.topMargin = CockpitTheme.dp(this, 4f);
+        obdCard.addView(obdClusterView, omLp);
 
         LinearLayout obdBtns = new LinearLayout(this);
         obdBtns.setOrientation(LinearLayout.HORIZONTAL);
@@ -1173,6 +1243,42 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         telemetry.lastLon,
                         telemetry.satsUsed,
                         np.title);
+                ObdClient.ObdData odSnap = obdClient.data;
+                int dtcN = odSnap.dtcCodes != null ? odSnap.dtcCodes.size() : 0;
+                voiceSvc.updateObdTelemetry(
+                        odSnap.connected, odSnap.rpm, odSnap.coolantC, odSnap.batteryV,
+                        odSnap.fuelLevelPct, odSnap.estimatedGear, dtcN,
+                        ObdAlertEngine.summarizeHealth(odSnap, vehicleProfile.getTransmission()),
+                        telemetry.getCompassCardinal(), telemetry.altitudeM, telemetry.smoothScore);
+                if (odSnap.connected && !obdClient.isDemoRunning()) {
+                    ObdAlertEngine.Alert top = ObdAlertEngine.highest(odSnap, vehicleProfile.getTransmission());
+                    if ((top.severity == ObdAlertEngine.Severity.CRITICAL || top.severity == ObdAlertEngine.Severity.WARN)
+                            && top.spoken != null && !top.spoken.isEmpty()) {
+                        voiceSvc.announceProactiveAlert(top.code, top.spoken);
+                    }
+                }
+            }
+
+            if (tvHomeAlertPill != null) {
+                ObdClient.ObdData odHome = obdClient.data;
+                if (odHome.connected) {
+                    ObdAlertEngine.Alert top = ObdAlertEngine.highest(odHome, vehicleProfile.getTransmission());
+                    if (top.severity == ObdAlertEngine.Severity.CRITICAL) {
+                        tvHomeAlertPill.setText("⚠  " + top.title);
+                        tvHomeAlertPill.setBackground(CockpitTheme.borderlessSurface(0xE07A1C1C, 14f, this));
+                        tvHomeAlertPill.setTextColor(0xFFFFD6D6);
+                        tvHomeAlertPill.setVisibility(View.VISIBLE);
+                    } else if (top.severity == ObdAlertEngine.Severity.WARN) {
+                        tvHomeAlertPill.setText("▲  " + top.title);
+                        tvHomeAlertPill.setBackground(CockpitTheme.borderlessSurface(0xD85A3F14, 14f, this));
+                        tvHomeAlertPill.setTextColor(0xFFFFE2B3);
+                        tvHomeAlertPill.setVisibility(View.VISIBLE);
+                    } else {
+                        tvHomeAlertPill.setVisibility(View.GONE);
+                    }
+                } else {
+                    tvHomeAlertPill.setVisibility(View.GONE);
+                }
             }
 
             if (proMode && tvProHwLine != null) {
@@ -1186,7 +1292,9 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
 
         telemetry.decayStaleSpeed();
         float displaySpeedKmh = telemetry.speedKmh;
-        if (!telemetry.hasGpsFix && obdClient.data.connected && obdClient.data.ecuSpeedKmh >= 0) {
+        if (obdClient.isDemoRunning() && obdClient.data.ecuSpeedKmh >= 0) {
+            displaySpeedKmh = obdClient.data.ecuSpeedKmh;
+        } else if (!telemetry.hasGpsFix && obdClient.data.connected && obdClient.data.ecuSpeedKmh >= 0) {
             displaySpeedKmh = obdClient.data.ecuSpeedKmh;
         }
         if (digitalClockView != null) {
@@ -1220,14 +1328,9 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             ObdClient.ObdData od = obdClient.data;
             tvProObdStatus.setText(od.status);
             tvProObdStatus.setTextColor(od.connected ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_FAINT);
-            tvProObdMetrics.setText(String.format(Locale.ROOT,
-                    "RPM: %s   •   Gear: %s   •   Coolant: %s\nBattery: %s   •   Throttle: %s   •   Fuel: %s",
-                    od.rpm >= 0 ? String.valueOf(od.rpm) : "--",
-                    od.estimatedGear != null ? od.estimatedGear : "--",
-                    od.coolantC > -100 ? od.coolantC + "°C" : "--",
-                    od.batteryV > 0 ? String.format(Locale.ROOT, "%.1fV", od.batteryV) : "--",
-                    od.throttlePct >= 0 ? od.throttlePct + "%" : "--",
-                    od.fuelLevelPct >= 0 ? od.fuelLevelPct + "%" : "--"));
+            if (obdClusterView != null) {
+                obdClusterView.updateState(od, telemetry.longG, vehicleProfile.getTransmission());
+            }
             if (tvProObdDtcs != null) {
                 List<String> dtcs = od.dtcCodes;
                 if (!od.connected) tvProObdDtcs.setText("DTC: --");
@@ -1478,6 +1581,26 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         ? CockpitTheme.ACCENT_BRONZE : CockpitTheme.INK_SECONDARY);
             }
         });
+
+        // 1b2. Voice Mic Sensitivity (tunes energy gate across quiet EVs vs noisy diesel/highway cabins)
+        final int curSens = voiceSvc != null ? voiceSvc.getWakeSensitivity() : VoiceCommandEngine.SENS_BALANCED;
+        final TextView tvSensVal = addSettingRow(box, "Voice Mic Sensitivity",
+                VoiceCommandEngine.sensitivityLabel(curSens), null);
+        tvSensVal.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int base = voiceSvc != null ? voiceSvc.getWakeSensitivity() : VoiceCommandEngine.SENS_BALANCED;
+                int next = (base + 1) % 3;
+                if (voiceSvc != null) voiceSvc.setWakeSensitivity(next);
+                tvSensVal.setText(VoiceCommandEngine.sensitivityLabel(next));
+            }
+        });
+
+        // 1b3. Voice Model & Universal Device Capability Diagnostics
+        String modelLabel = (voiceSvc != null && voiceSvc.getVoiceEngine() != null)
+                ? voiceSvc.getVoiceEngine().getModelTierLabel() : "Optional";
+        addSettingRow(box, "Offline Voice & Device Info", modelLabel, new View.OnClickListener() {
+            @Override public void onClick(View v) { showDeviceDiagnosticsDialog(); }
+        }).setTextColor(CockpitTheme.ACCENT_SAGE);
 
         // 1c. Save Current GPS as Offline Home Destination
         addSettingRow(box, "Offline Home Place (GPS)",
@@ -1801,10 +1924,41 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     }
 
     private void refreshObdToggleText() {
-        if (tvProObdToggle == null) return;
-        boolean on = obdClient.isEnabled();
-        tvProObdToggle.setText(on ? "On" : "Off");
-        tvProObdToggle.setTextColor(on ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_SECONDARY);
+        if (tvProObdToggle != null) {
+            boolean on = obdClient.isEnabled();
+            tvProObdToggle.setText(on ? "On" : "Off");
+            tvProObdToggle.setTextColor(on ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_SECONDARY);
+        }
+        if (tvProObdDemo != null) {
+            boolean demo = obdClient.isDemoRunning();
+            tvProObdDemo.setText(demo ? "Stop" : "Demo");
+            tvProObdDemo.setTextColor(demo ? CockpitTheme.ACCENT_AMBER : CockpitTheme.INK_SECONDARY);
+        }
+    }
+
+    private void showDeviceDiagnosticsDialog() {
+        String abi = (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0)
+                ? Build.SUPPORTED_ABIS[0] : "unknown";
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        String modelTier = (voiceSvc != null && voiceSvc.getVoiceEngine() != null)
+                ? voiceSvc.getVoiceEngine().getModelTierLabel() : "Initializing";
+        double micDb = (voiceSvc != null && voiceSvc.getVoiceEngine() != null)
+                ? voiceSvc.getVoiceEngine().getLastMicDb() : -90.0;
+        String msg = "Variant: " + VariantConfig.APP_DISPLAY_NAME + " (" + VariantConfig.VARIANT_ID + ")\n"
+                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + "CPU ABI: " + abi + "\n"
+                + "Display: " + dm.widthPixels + "x" + dm.heightPixels + " (" + dm.densityDpi + " dpi)\n"
+                + "RAM Free: " + lastSnap.availRamMb + " MB / " + lastSnap.totalRamMb + " MB\n"
+                + "Voice Model: " + modelTier + "\n"
+                + "Live Mic Level: " + String.format(Locale.ROOT, "%.0f dBFS", micDb) + "\n"
+                + "FlyAudio BSP: " + (VariantConfig.IS_FLYAUDIO_HARDWARE ? "Enabled" : "Generic Android") + "\n"
+                + "OBD Mode: " + ObdClient.modeLabel(obdClient.getMode())
+                + (obdClient.data.adapterVersion.isEmpty() ? "" : " (" + obdClient.data.adapterVersion + ")");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Voice & Hardware Diagnostics")
+                .setMessage(msg)
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     private void showVehicleNameDialog(final TextView targetLabel) {

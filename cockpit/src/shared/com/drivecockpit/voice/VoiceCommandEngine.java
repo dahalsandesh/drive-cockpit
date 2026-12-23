@@ -88,6 +88,10 @@ public class VoiceCommandEngine {
             + "\"turn off display\", \"turn off the display\", \"display off\", \"turn off screen\", \"turn off the screen\", \"screen off\","
             + "\"turn on display\", \"turn on the display\", \"display on\", \"turn on screen\", \"turn on the screen\", \"screen on\", \"wake screen\","
             + "\"free memory\", \"clear memory\", \"clean ram\", \"boost memory\","
+            + "\"enable obd\", \"turn on obd\", \"disable obd\", \"turn off obd\", \"start obd demo\", \"demo mode\","
+            + "\"car health\", \"engine health\", \"engine status\", \"check engine\", \"scan fault codes\", \"scan error codes\","
+            + "\"coolant temperature\", \"engine temperature\", \"battery voltage\", \"how much fuel\", \"what rpm\", \"what gear\","
+            + "\"open diagnostics\", \"show telemetry\", \"show gauges\", \"where am i\", \"trip summary\","
             + "\"what time\", \"what is the time\", \"what's the time\", \"tell me the time\", \"current time\", \"time\","
             + "\"what date\", \"what day is it\", \"today\", \"how fast\", \"what is my speed\", \"current speed\","
             + "\"how hot\", \"processor temperature\", \"cpu temperature\", \"car status\", \"system status\","
@@ -95,13 +99,22 @@ public class VoiceCommandEngine {
             + "\"tell me a joke\", \"driving tip\", \"hello\", \"help\", \"what can you do\", \"thank you\", \"[unk]\""
             + "]";
 
+    private final Context appContext;
     private final Callback callback;
     private final Handler main = new Handler(Looper.getMainLooper());
+
+    public static final int SENS_LOW = 0;
+    public static final int SENS_BALANCED = 1;
+    public static final int SENS_SENSITIVE = 2;
 
     private volatile Model voskModel;
     private volatile boolean modelReady;
     private volatile boolean modelLoading;
     private volatile int wakeMode = WAKE_HEY_CAR_FORD;
+    private volatile int wakeSensitivity = SENS_BALANCED;
+    private volatile double lastMicDb = -90.0;
+    private volatile String modelTierLabel = "Optional (Drop-in)";
+    private volatile String modelPathLoaded = "";
     private volatile boolean running;
     private volatile boolean externalMicPaused;
     private volatile boolean commandWindowActive;
@@ -116,8 +129,31 @@ public class VoiceCommandEngine {
     private volatile AudioRecord activeRecord;
 
     public VoiceCommandEngine(Context context, Callback callback) {
+        this.appContext = context != null ? context.getApplicationContext() : null;
         this.callback = callback;
         initModelsAsync();
+    }
+
+    public int getWakeSensitivity() { return wakeSensitivity; }
+    public void setWakeSensitivity(int sens) {
+        this.wakeSensitivity = Math.max(SENS_LOW, Math.min(SENS_SENSITIVE, sens));
+    }
+    public double getLastMicDb() { return lastMicDb; }
+    public String getModelTierLabel() { return modelTierLabel; }
+    public String getModelPathLoaded() { return modelPathLoaded; }
+
+    public static String sensitivityLabel(int s) {
+        switch (s) {
+            case SENS_LOW: return "Noisy Cabin";
+            case SENS_SENSITIVE: return "Quiet / High";
+            default: return "Balanced";
+        }
+    }
+
+    private double wakeThresholdDb() {
+        if (wakeSensitivity == SENS_LOW) return -48.0;
+        if (wakeSensitivity == SENS_SENSITIVE) return -60.0;
+        return -54.0;
     }
 
     public void initModelsAsync() {
@@ -148,10 +184,30 @@ public class VoiceCommandEngine {
     private boolean tryInitVosk() {
         try {
             LibVosk.setLogLevel(LogLevel.WARNINGS);
-            File dir = new File(VOSK_DIR_PRIMARY);
-            if (!dir.isDirectory()) dir = new File(VOSK_DIR_ALT);
-            if (!dir.isDirectory()) return false;
-            voskModel = new Model(dir.getAbsolutePath());
+            List<File> candidates = new ArrayList<>();
+            candidates.add(new File(VOSK_DIR_ALT));
+            candidates.add(new File(VOSK_DIR_PRIMARY));
+            candidates.add(new File("/sdcard/DriveCockpit/voice-model"));
+            candidates.add(new File("/sdcard/EcoSportVoice/model"));
+            if (appContext != null) {
+                File ext = appContext.getExternalFilesDir(null);
+                if (ext != null) candidates.add(new File(ext, "voice-model"));
+            }
+            File chosen = null;
+            for (File f : candidates) {
+                if (f != null && f.isDirectory() && new File(f, "am").isDirectory()) {
+                    chosen = f;
+                    break;
+                }
+            }
+            if (chosen == null) return false;
+            voskModel = new Model(chosen.getAbsolutePath());
+            modelPathLoaded = chosen.getAbsolutePath();
+            String lower = modelPathLoaded.toLowerCase(Locale.ROOT);
+            if (lower.contains("en-in")) modelTierLabel = "Quantized en-IN (~55MB)";
+            else if (lower.contains("lgraph")) modelTierLabel = "Pro LGraph (~128MB)";
+            else if (lower.contains("small")) modelTierLabel = "Quantized Small (~40MB)";
+            else modelTierLabel = "Local Quantized Model";
             return true;
         } catch (Throwable t) {
             Log.e(TAG, "Vosk init failed", t);
@@ -383,6 +439,7 @@ public class VoiceCommandEngine {
                 if (n <= 0) continue;
 
                 double db = computeRmsDb(pcm, n);
+                lastMicDb = db;
 
                 if (!commandWindowActive) {
                     // Maintain tiny 300ms pre-roll ring buffer for one-breath "Car mute" / "Car open maps"
@@ -391,7 +448,7 @@ public class VoiceCommandEngine {
                         preRollHead = (preRollHead + 1) % PRE_ROLL_SAMPLES;
                         if (preRollCount < PRE_ROLL_SAMPLES) preRollCount++;
                     }
-                    if (db <= -54.0 && (now - lastSpeechMs) > 1200L) {
+                    if (db <= wakeThresholdDb() && (now - lastSpeechMs) > 1200L) {
                         if (!wakeIdle) {
                             wakeRec.reset();
                             wakeIdle = true;

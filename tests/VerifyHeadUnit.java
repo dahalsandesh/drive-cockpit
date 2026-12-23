@@ -2,8 +2,10 @@ package com.drivecockpit;
 
 import com.drivecockpit.config.VehicleProfile;
 import com.drivecockpit.media.LocalMediaIndex;
+import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
 import com.drivecockpit.voice.CoPilotBrain;
+import com.drivecockpit.voice.VoiceCommandEngine;
 
 import java.nio.file.*;
 import java.util.*;
@@ -275,6 +277,78 @@ public class VerifyHeadUnit {
         check("56_esp32_firmware_and_guide", ino.contains("twai_driver_install") && ino.contains("esp_deep_sleep_start")
                 && Files.exists(Paths.get(root + "/esp32_obd2/BUILD_GUIDE.md")), "Missing ESP32 files");
         check("57_obd_setup_guide_exists", Files.exists(Paths.get(root + "/docs/OBD2_SETUP_GUIDE.md")), "Missing OBD2_SETUP_GUIDE.md");
+
+        // 10. OBD Alert Danger Engine & Voice Diagnostics Q&A Tests
+        ObdClient.ObdData healthy = new ObdClient.ObdData();
+        healthy.connected = true;
+        healthy.rpm = 2100;
+        healthy.ecuSpeedKmh = 55;
+        healthy.coolantC = 90;
+        healthy.batteryV = 14.2f;
+        healthy.fuelLevelPct = 60;
+        check("58_alert_nominal", ObdAlertEngine.highest(healthy, VehicleProfile.TRANS_AUTO).severity == ObdAlertEngine.Severity.NOMINAL, "expected nominal");
+
+        ObdClient.ObdData warnFuel = new ObdClient.ObdData();
+        warnFuel.connected = true;
+        warnFuel.coolantC = 92;
+        warnFuel.batteryV = 14.0f;
+        warnFuel.fuelLevelPct = 10;
+        check("59_alert_warn_low_fuel", ObdAlertEngine.highest(warnFuel, VehicleProfile.TRANS_AUTO).severity == ObdAlertEngine.Severity.WARN, "expected warn");
+
+        ObdClient.ObdData critHeat = new ObdClient.ObdData();
+        critHeat.connected = true;
+        critHeat.coolantC = 111;
+        critHeat.batteryV = 14.0f;
+        critHeat.fuelLevelPct = 40;
+        ObdAlertEngine.Alert heatAlert = ObdAlertEngine.highest(critHeat, VehicleProfile.TRANS_AUTO);
+        check("60_alert_critical_overheat", heatAlert.severity == ObdAlertEngine.Severity.CRITICAL && heatAlert.title.contains("111"), heatAlert.title);
+
+        ObdClient.ObdData critDtc = new ObdClient.ObdData();
+        critDtc.connected = true;
+        critDtc.coolantC = 90;
+        critDtc.batteryV = 14.0f;
+        critDtc.dtcCodes = Arrays.asList("P0301");
+        check("61_alert_critical_misfire_dtc", ObdAlertEngine.highest(critDtc, VehicleProfile.TRANS_AUTO).severity == ObdAlertEngine.Severity.CRITICAL, "expected critical misfire");
+
+        check("62_health_summary_text", ObdAlertEngine.summarizeHealth(healthy, VehicleProfile.TRANS_MANUAL_5).contains("healthy"), ObdAlertEngine.summarizeHealth(healthy, VehicleProfile.TRANS_MANUAL_5));
+
+        ctx.obdConnected = true;
+        ctx.obdRpm = 2400;
+        ctx.obdCoolantC = 91;
+        ctx.obdBatteryV = 14.1f;
+        ctx.obdFuelPct = 44;
+        ctx.obdGear = "3";
+        ctx.obdHealthSummary = "All engine systems look healthy.";
+        ctx.hasGpsFix = true;
+        ctx.headingCardinal = "NE";
+        ctx.altitudeM = 1350;
+
+        d = brain.process("check my cool ant temperature", ctx);
+        check("63_fuzzy_coolant_qa", d.spokenReply.contains("91"), d.spokenReply);
+        d = brain.process("what is my bat try voltage", ctx);
+        check("64_fuzzy_battery_qa", d.spokenReply.contains("14.1"), d.spokenReply);
+        d = brain.process("how much petrol is left", ctx);
+        check("65_fuel_petrol_qa", d.spokenReply.contains("44"), d.spokenReply);
+        d = brain.process("turn on ob d", ctx);
+        check("66_fuzzy_obd_enable", d.steps.size() == 1 && d.steps.get(0).type == CoPilotBrain.IntentType.OBD_ENABLE, stepInfo(d));
+        d = brain.process("start obd demo", ctx);
+        check("67_voice_obd_demo", d.steps.size() == 1 && d.steps.get(0).type == CoPilotBrain.IntentType.OBD_DEMO, stepInfo(d));
+        d = brain.process("where am i", ctx);
+        check("68_voice_where_am_i", d.spokenReply.contains("1350") && d.spokenReply.contains("NE"), d.spokenReply);
+
+        ObdClient demoClient = new ObdClient();
+        demoClient.startDemoSimulation();
+        Thread.sleep(280);
+        boolean demoOk = demoClient.isDemoRunning() && demoClient.data.connected && demoClient.data.rpm >= 700;
+        demoClient.stopDemoSimulation();
+        demoClient.disconnect();
+        check("69_obd_demo_simulator_live", demoOk, "rpm=" + demoClient.data.rpm);
+
+        check("70_voice_sensitivity_labels",
+                "Noisy Cabin".equals(VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_LOW))
+                        && "Balanced".equals(VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_BALANCED))
+                        && "Quiet / High".equals(VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_SENSITIVE)),
+                "bad sensitivity labels");
 
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);

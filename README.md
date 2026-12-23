@@ -14,12 +14,17 @@ Low-glare, luxury automotive Android car launcher featuring a **Tesla/Porsche-in
 - **Low-Glare Obsidian UI:** Bundled `Inter` typography, minimal chrome, automatic night veil dimmer, and one-tap **Screen Calm** blackout mode (keeps audio & voice active with zero windshield glare).
 - **Dynamic Vehicle Stage (`PARKED` / `MOVING` or `P` / `D`):** Studio front 3/4 portrait when parked; transitions smoothly with hysteresis to rear-chase view with speed-synced highway lane lines while moving.
 - **Digital Speedometer & Compass:** `260°` speed arc, altitude/heading, speed-limit chime (`Off / 80 / 90 / 100 km/h`), and seamless **OBD-II ECU speed fallback** when GPS signal drops.
+- **Live Animated OBD-II Virtual Cockpit & Danger Warnings (`ObdLiveClusterView` + `ObdAlertEngine`):**
+  - Smooth interpolated `240°` **RPM tachometer** (accent → amber → pulsing redline), centered **Gear badge** + manual upshift chevron, and real-time horizontal bars for **Throttle**, **Brake / Decel G**, **Coolant Temp**, **Battery Voltage**, and **Fuel Level**.
+  - Automatic **`NOMINAL` / `INFO` / `WARN` / `CRITICAL`** classification (overheating, low/overcharge battery, critical fuel, misfire/PCM DTCs) with **pulsing card borders**, a sleek **Home screen warning pill** (hidden when nominal), and cooldown-gated **spoken Co-Pilot safety alerts**.
+  - Built-in **`Demo`** simulator right inside Pro Telemetry (or say *"Start OBD demo"*) to preview every live gauge & danger alert before connecting hardware.
 - **ELM327 v1.5 OBD-II (Enable / Disable Toggle):**
   - Supports **Bluetooth Classic SPP** (3-stage RFCOMM fallback: secure → insecure → ch.1), **ESP32 Wi-Fi TCP** (`192.168.4.1:35000`), and **commercial Vgate / ELM327 Wi-Fi** (`192.168.0.10:35000`).
-  - Master **Off / Bluetooth (v1.5) / Wi-Fi TCP** toggle persisted in Settings & quick **On/Off** button in Pro Telemetry.
-  - Reads **RPM, ECU Speed, Estimated Gear (Manual 5-spd / 6-spd / Auto), Coolant Temp, Battery Voltage, Throttle, Engine Load, Intake Air, Fuel Level**, plus **Mode 03/04 DTC scan & clear**.
+  - Master **Off / Bluetooth (v1.5) / Wi-Fi TCP** toggle persisted in Settings & quick **On/Off**, **Demo**, **Connect**, **Scan DTC**, and confirmed **Clear** controls in Pro Telemetry.
   - See [docs/OBD2_SETUP_GUIDE.md](docs/OBD2_SETUP_GUIDE.md).
-- **Offline Voice Co-Pilot (Vosk):** Energy-gated wake phrases (`"Car"`, `"Hey Car"`, `"Hey Ford"`), hybrid automotive grammar + dynamic local song/place vocabulary, Nepali-English command phrases, and soft offline TTS replies.
+- **Offline Quantized Voice Co-Pilot (Vosk):**
+  - Auto-discovers drop-in quantized models (`en-in ~55MB`, `small en-us ~40MB`, or `lgraph ~128MB` on higher-RAM head units) with tunable **Voice Mic Sensitivity** (`Noisy Cabin / Balanced / Quiet / High`) and **Voice & Hardware Diagnostics** dialog.
+  - Answers live car queries (*"Check car health"*, *"Coolant temperature"*, *"Battery voltage"*, *"How much fuel"*, *"What RPM"*, *"What gear"*, *"Where am I"*, *"Trip summary"*) plus fuzzy ASR recovery, Nepali-English commands, dynamic local song/place vocabulary, and soft offline TTS replies.
 - **Clean App Grid & Smart Fallback Icons:** Swipeable horizontal launcher with customizable home shortcuts (long-press any icon to rearrange or replace). Missing vendor apps automatically display minimalist vector fallback icons.
 - **ESP32 Custom OBD-II Bridge (Optional):** Automotive-hardened HS-CAN `500 kbps` TWAI firmware (`15s` CAN inactivity sleep, `1N4007` diode offset, `TWAI_MODE_LISTEN_ONLY` wake probe) under [esp32_obd2/](esp32_obd2/).
 

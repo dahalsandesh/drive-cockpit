@@ -28,6 +28,7 @@ public class CoPilotBrain {
         OPEN_SOUND_EQ, OPEN_SETTINGS, OPEN_VEHICLE, OPEN_AUX,
         OPEN_YOUTUBE, PLAY_YOUTUBE, PLAY_SPOTIFY, OPEN_BROWSER, SEARCH_WEB, OPEN_PLAY_STORE,
         OPEN_APP_BY_NAME,
+        OBD_ENABLE, OBD_DISABLE, OBD_DEMO, OBD_DTC_SCAN, OPEN_DIAGNOSTICS,
         CONVERSATIONAL_CHAT
     }
 
@@ -68,6 +69,17 @@ public class CoPilotBrain {
         public int localAudioCount;
         public int localVideoCount;
         public boolean networkOnline;
+        public boolean obdConnected;
+        public int obdRpm = -1;
+        public int obdCoolantC = -999;
+        public float obdBatteryV = -1f;
+        public int obdFuelPct = -1;
+        public String obdGear = "--";
+        public int obdDtcCount;
+        public String obdHealthSummary = "";
+        public String headingCardinal = "";
+        public double altitudeM;
+        public int smoothScore = 100;
     }
 
     private PendingState pendingState = PendingState.NONE;
@@ -258,10 +270,80 @@ public class CoPilotBrain {
             d.briefReply = spd + " km/h.";
             return d;
         }
-        if (s.contains("how far") || s.contains("trip distance") || s.contains("trip stats") || s.contains("odometer")) {
+        // OBD-II live vehicle diagnostics Q&A (our #1 commercial differentiator!)
+        if (s.contains("car health") || s.contains("engine health") || s.contains("engine status")
+                || s.contains("check engine") || s.contains("any error") || s.contains("any fault")
+                || s.contains("diagnostics summary") || s.contains("vehicle health")) {
+            d.spokenReply = (ctx.obdHealthSummary != null && !ctx.obdHealthSummary.isEmpty())
+                    ? ctx.obdHealthSummary
+                    : "OBD-II is not connected. Turn it on in Settings or say start OBD demo.";
+            d.briefReply = ctx.obdConnected ? "Engine checked." : "OBD off.";
+            return d;
+        }
+        if (s.contains("coolant") || s.contains("engine temp") || s.contains("engine heat") || s.contains("overheat")) {
+            if (!ctx.obdConnected || ctx.obdCoolantC <= -100) {
+                d.spokenReply = "Connect an OBD-II adapter to read coolant temperature.";
+                d.briefReply = "OBD needed.";
+            } else {
+                String state = ctx.obdCoolantC >= 108 ? " Critical overheat!" : (ctx.obdCoolantC >= 103 ? " Running hot." : " Healthy.");
+                d.spokenReply = "Engine coolant is " + ctx.obdCoolantC + " degrees Celsius." + state;
+                d.briefReply = ctx.obdCoolantC + "°C";
+            }
+            return d;
+        }
+        if (s.contains("battery") || s.contains("voltage") || s.contains("alternator")) {
+            if (!ctx.obdConnected || ctx.obdBatteryV <= 0f) {
+                d.spokenReply = "Connect an OBD-II adapter to read battery voltage.";
+                d.briefReply = "OBD needed.";
+            } else {
+                d.spokenReply = String.format(Locale.US, "Battery voltage is %.1f volts.", ctx.obdBatteryV);
+                d.briefReply = String.format(Locale.US, "%.1fV", ctx.obdBatteryV);
+            }
+            return d;
+        }
+        if (s.contains("fuel") || s.contains("petrol") || s.contains("gas left") || s.contains("how much gas")) {
+            if (!ctx.obdConnected || ctx.obdFuelPct < 0) {
+                d.spokenReply = "Fuel level requires a connected OBD-II adapter that supports PID 012F.";
+                d.briefReply = "Fuel N/A.";
+            } else {
+                d.spokenReply = "Fuel level is " + ctx.obdFuelPct + " percent.";
+                d.briefReply = ctx.obdFuelPct + "% fuel";
+            }
+            return d;
+        }
+        if (s.contains("what rpm") || s.contains("my rpm") || s.contains("engine rpm")) {
+            if (!ctx.obdConnected || ctx.obdRpm < 0) {
+                d.spokenReply = "OBD-II is not connected to read RPM.";
+                d.briefReply = "OBD needed.";
+            } else {
+                d.spokenReply = "Engine is at " + ctx.obdRpm + " RPM in gear " + (ctx.obdGear != null ? ctx.obdGear : "neutral") + ".";
+                d.briefReply = ctx.obdRpm + " RPM";
+            }
+            return d;
+        }
+        if (s.contains("what gear") || s.contains("which gear")) {
+            d.spokenReply = (!ctx.obdConnected || ctx.obdGear == null || "--".equals(ctx.obdGear))
+                    ? "Connect OBD-II to estimate the current gear."
+                    : "Estimated gear is " + ctx.obdGear + ".";
+            d.briefReply = "Gear " + ctx.obdGear;
+            return d;
+        }
+        if (s.contains("where am i") || s.contains("my location") || s.contains("heading") || s.contains("altitude")) {
+            if (!ctx.hasGpsFix) {
+                d.spokenReply = "Waiting for GPS lock.";
+                d.briefReply = "No GPS fix.";
+            } else {
+                String dir = (ctx.headingCardinal != null && !ctx.headingCardinal.isEmpty()) ? ("heading " + ctx.headingCardinal + ", ") : "";
+                d.spokenReply = String.format(Locale.US, "GPS locked, %saltitude %.0f meters, %d satellites.",
+                        dir, ctx.altitudeM, ctx.satsUsed);
+                d.briefReply = String.format(Locale.US, "%.0fm %s", ctx.altitudeM, ctx.headingCardinal);
+            }
+            return d;
+        }
+        if (s.contains("how far") || s.contains("trip distance") || s.contains("trip stats") || s.contains("odometer") || s.contains("trip summary")) {
             d.spokenReply = String.format(Locale.US,
-                    "This trip is %.1f kilometers, and lifetime odometer is %.1f kilometers.",
-                    ctx.tripKm, ctx.odoKm);
+                    "This trip is %.1f kilometers, smooth score %d, and lifetime odometer is %.1f kilometers.",
+                    ctx.tripKm, ctx.smoothScore, ctx.odoKm);
             d.briefReply = String.format(Locale.US, "Trip %.1f km.", ctx.tripKm);
             return d;
         }
@@ -520,6 +602,23 @@ public class CoPilotBrain {
         }
         if (s.equals("play store") || s.equals("open play store")) return new CommandStep(IntentType.OPEN_PLAY_STORE, "");
 
+        // OBD-II & Live Diagnostics voice controls
+        if (s.matches("^(?:enable|turn on|start|connect)(?: the)? obd(?:2|ii)?$") || s.equals("obd on")) {
+            return new CommandStep(IntentType.OBD_ENABLE, "");
+        }
+        if (s.matches("^(?:disable|turn off|stop|disconnect)(?: the)? obd(?:2|ii)?$") || s.equals("obd off")) {
+            return new CommandStep(IntentType.OBD_DISABLE, "");
+        }
+        if (s.contains("obd demo") || s.contains("demo telemetry") || s.contains("simulate obd") || s.contains("demo mode")) {
+            return new CommandStep(IntentType.OBD_DEMO, "");
+        }
+        if (s.contains("scan fault") || s.contains("scan dtc") || s.contains("read fault") || s.contains("check fault") || s.contains("scan error")) {
+            return new CommandStep(IntentType.OBD_DTC_SCAN, "");
+        }
+        if (s.contains("diagnostics") || s.contains("telemetry") || s.contains("engine stats") || s.contains("pro drive") || s.contains("gauges")) {
+            return new CommandStep(IntentType.OPEN_DIAGNOSTICS, "");
+        }
+
         // Web search
         if (s.startsWith("search ") || s.startsWith("google ")) {
             String q = s.replaceFirst("^(search |google )", "").trim();
@@ -613,6 +712,16 @@ public class CoPilotBrain {
                 .replace("un mute", "unmute")
                 .replace("you tube", "youtube")
                 .replace("u tube", "youtube")
+                .replace("cool ant", "coolant")
+                .replace("volt age", "voltage")
+                .replace("bat try", "battery")
+                .replace("ob d", "obd")
+                .replace("o b d", "obd")
+                .replace("d t c", "dtc")
+                .replace("eng in", "engine")
+                .replace("check engin", "check engine")
+                .replace("fault cod", "fault code")
+                .replace("error cod", "error code")
                 .replace("nepalese", "nepali")
                 .replaceAll("\\bf m\\b", "fm")
                 .replaceAll("[^a-z0-9' ]+", " ")

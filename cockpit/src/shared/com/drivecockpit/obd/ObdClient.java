@@ -83,7 +83,9 @@ public class ObdClient {
     private volatile boolean running;
     private volatile boolean pendingReadDtc;
     private volatile boolean pendingClearDtc;
+    private volatile boolean demoRunning;
     private Thread worker;
+    private Thread demoWorker;
     private BluetoothSocket btSocket;
     private Socket tcpSocket;
 
@@ -311,7 +313,113 @@ public class ObdClient {
         }
     }
 
+    public boolean isDemoRunning() {
+        return demoRunning;
+    }
+
+    /**
+     * Built-in animated ELM327 v1.5 driving simulation so users & reviewers can preview
+     * live RPM sweeps, gear shifts, throttle, coolant warning, fuel alert, and DTC banners
+     * before connecting a physical adapter.
+     */
+    public synchronized void startDemoSimulation() {
+        disconnect();
+        data.enabled = true;
+        data.mode = MODE_BLUETOOTH;
+        data.connected = true;
+        data.adapterVersion = "ELM327 v1.5 (Demo)";
+        data.protocolName = "ISO 15765-4 (CAN 11/500)";
+        data.deviceName = "Demo Simulator";
+        data.status = "Demo Live • ELM327 v1.5";
+        demoRunning = true;
+
+        demoWorker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                float t = 0f;
+                int dtcTick = 0;
+                while (demoRunning) {
+                    // Realistic acceleration -> highway cruise -> brake -> hot warning -> cool recovery cycle
+                    float cycle = (t % 28f);
+                    int spd;
+                    int rpm;
+                    int thr;
+                    int ect;
+                    int fuel;
+                    float volt;
+                    List<String> dtcs = new ArrayList<>();
+
+                    if (cycle < 10f) {
+                        // Brisk city acceleration through gears 1 -> 4
+                        float p = cycle / 10f;
+                        spd = Math.round(10f + 78f * p);
+                        float sub = (cycle % 2.6f) / 2.6f;
+                        rpm = Math.round(1900f + 3900f * sub);
+                        thr = Math.round(45f + 45f * sub);
+                        ect = Math.round(86f + 10f * p);
+                        fuel = 48;
+                        volt = 14.2f;
+                    } else if (cycle < 17f) {
+                        // Highway cruise + warm engine alert preview
+                        float p = (cycle - 10f) / 7f;
+                        spd = Math.round(88f + 18f * (float) Math.sin(p * Math.PI));
+                        rpm = Math.round(2800f + 2600f * p);
+                        thr = Math.round(52f + 30f * p);
+                        ect = Math.round(99f + 11f * p); // briefly touches 110°C CRITICAL alert
+                        fuel = Math.round(46f - 36f * p); // drops into low-fuel WARN (10%)
+                        volt = 14.1f;
+                        if (p > 0.45f) dtcs.add("P0133");
+                    } else if (cycle < 23f) {
+                        // Hard decel / braking back down
+                        float p = (cycle - 17f) / 6f;
+                        spd = Math.round(92f * (1f - p));
+                        rpm = Math.round(4200f * (1f - p) + 860f * p);
+                        thr = 6;
+                        ect = Math.round(105f - 17f * p);
+                        fuel = 10;
+                        volt = 13.8f;
+                    } else {
+                        // Calm idle recovery (nominal)
+                        spd = 0;
+                        rpm = Math.round(840f + 35f * (float) Math.sin(t * 3.1f));
+                        thr = 12;
+                        ect = 88;
+                        fuel = 62;
+                        volt = 14.3f;
+                    }
+
+                    data.ecuSpeedKmh = spd;
+                    data.rpm = rpm;
+                    data.throttlePct = thr;
+                    data.engineLoadPct = Math.min(98, Math.round(thr * 0.85f + 10));
+                    data.coolantC = ect;
+                    data.fuelLevelPct = fuel;
+                    data.batteryV = volt;
+                    data.intakeAirC = 36 + (ect > 100 ? 12 : 0);
+                    data.estimatedGear = estimateGear(rpm, spd, transmissionMode);
+                    data.dtcCodes = dtcs;
+                    data.lastUpdateMs = System.currentTimeMillis();
+                    data.status = "Demo Live • " + data.protocolName;
+
+                    dtcTick++;
+                    t += 0.12f;
+                    if (!sleepInterruptibly(120)) break;
+                }
+            }
+        }, "DriveCockpit-OBD-Demo");
+        demoWorker.start();
+    }
+
+    public synchronized void stopDemoSimulation() {
+        demoRunning = false;
+        if (demoWorker != null) {
+            demoWorker.interrupt();
+            demoWorker = null;
+        }
+    }
+
     public synchronized void disconnect() {
+        stopDemoSimulation();
         running = false;
         closeActiveSockets();
         if (worker != null) {

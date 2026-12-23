@@ -68,7 +68,9 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
 
     private static final String PREF_UI = VariantConfig.PREFS_UI;
     private static final String KEY_WAKE_MODE = "wake_mode";
+    private static final String KEY_WAKE_SENS = "wake_sensitivity";
     private static final String KEY_SPEAK_MODE = "speak_mode";
+    private final java.util.Map<String, Long> lastAlertSpokenMs = new java.util.HashMap<>();
 
     public interface UiListener {
         void onServiceVoiceState(boolean ready, boolean listening, int wakeMode, String status, String engine);
@@ -148,6 +150,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         voiceEngine = new VoiceCommandEngine(this, this);
         int savedWake = prefs.getInt(KEY_WAKE_MODE, VoiceCommandEngine.WAKE_HEY_CAR_FORD);
         voiceEngine.setWakeMode(savedWake);
+        voiceEngine.setWakeSensitivity(prefs.getInt(KEY_WAKE_SENS, VoiceCommandEngine.SENS_BALANCED));
         rescanMedia();
 
         initFloatingHud();
@@ -219,6 +222,45 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         if (visible && hudPill != null) hudPill.setVisibility(View.GONE);
     }
 
+    public int getWakeSensitivity() {
+        return voiceEngine != null ? voiceEngine.getWakeSensitivity() : VoiceCommandEngine.SENS_BALANCED;
+    }
+
+    public void setWakeSensitivity(int sens) {
+        prefs.edit().putInt(KEY_WAKE_SENS, sens).apply();
+        if (voiceEngine != null) voiceEngine.setWakeSensitivity(sens);
+    }
+
+    public void updateObdTelemetry(boolean connected, int rpm, int coolantC, float batteryV,
+                                   int fuelPct, String gear, int dtcCount, String healthSummary,
+                                   String headingCardinal, double altitudeM, int smoothScore) {
+        CoPilotBrain.CarContext c = liveCarCtx;
+        if (c == null) c = new CoPilotBrain.CarContext();
+        c.obdConnected = connected;
+        c.obdRpm = rpm;
+        c.obdCoolantC = coolantC;
+        c.obdBatteryV = batteryV;
+        c.obdFuelPct = fuelPct;
+        c.obdGear = gear != null ? gear : "--";
+        c.obdDtcCount = dtcCount;
+        c.obdHealthSummary = healthSummary != null ? healthSummary : "";
+        c.headingCardinal = headingCardinal != null ? headingCardinal : "";
+        c.altitudeM = altitudeM;
+        c.smoothScore = smoothScore;
+        this.liveCarCtx = c;
+    }
+
+    /** Cooldown-gated proactive voice safety warning (speaks once per 90s per alert code). */
+    public void announceProactiveAlert(String alertCode, String spoken) {
+        if (alertCode == null || spoken == null || spoken.trim().isEmpty()) return;
+        long now = System.currentTimeMillis();
+        Long prev = lastAlertSpokenMs.get(alertCode);
+        if (prev != null && (now - prev) < 90_000L) return;
+        lastAlertSpokenMs.put(alertCode, now);
+        showHudPill(0xFFD9534F, spoken, 5500L);
+        if (ttsEngine != null) ttsEngine.speak(spoken, spoken, null);
+    }
+
     public void updateCarContext(float speedKmh, float tripKm, float odoKm, float socTempC,
                                  boolean fanOn, boolean headLamp, boolean hasGpsFix,
                                  double lat, double lon, int satsUsed, String mediaTitle) {
@@ -239,6 +281,19 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         c.localAudioCount = mediaIndex != null ? mediaIndex.getAudioCount() : 0;
         c.localVideoCount = mediaIndex != null ? mediaIndex.getVideoCount() : 0;
         c.networkOnline = isNetworkOnline();
+        if (liveCarCtx != null) {
+            c.obdConnected = liveCarCtx.obdConnected;
+            c.obdRpm = liveCarCtx.obdRpm;
+            c.obdCoolantC = liveCarCtx.obdCoolantC;
+            c.obdBatteryV = liveCarCtx.obdBatteryV;
+            c.obdFuelPct = liveCarCtx.obdFuelPct;
+            c.obdGear = liveCarCtx.obdGear;
+            c.obdDtcCount = liveCarCtx.obdDtcCount;
+            c.obdHealthSummary = liveCarCtx.obdHealthSummary;
+            c.headingCardinal = liveCarCtx.headingCardinal;
+            c.altitudeM = liveCarCtx.altitudeM;
+            c.smoothScore = liveCarCtx.smoothScore;
+        }
         this.liveCarCtx = c;
     }
 
@@ -447,6 +502,11 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
             case APPS:
             case CAMERA:
             case CLOSE_CAMERA:
+            case OBD_ENABLE:
+            case OBD_DISABLE:
+            case OBD_DEMO:
+            case OBD_DTC_SCAN:
+            case OPEN_DIAGNOSTICS:
                 forwardLauncherAction(step.type, step.payload);
                 break;
 
