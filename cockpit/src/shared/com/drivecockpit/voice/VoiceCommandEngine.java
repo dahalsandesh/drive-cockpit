@@ -163,9 +163,9 @@ public class VoiceCommandEngine {
     }
 
     private double wakeThresholdDb() {
-        if (wakeSensitivity == SENS_LOW) return -40.0;
-        if (wakeSensitivity == SENS_SENSITIVE) return -52.0;
-        return -46.0;
+        if (wakeSensitivity == SENS_LOW) return -42.0;
+        if (wakeSensitivity == SENS_SENSITIVE) return -55.0;
+        return -50.0;
     }
 
     public void initModelsAsync() {
@@ -265,7 +265,7 @@ public class VoiceCommandEngine {
     public String idleLabel() {
         if (!modelReady) return "Loading...";
         if (externalMicPaused) return "Mic yielded";
-        if (wakeMode == WAKE_HEY_CAR_FORD) return "Say Car / Hey Car";
+        if (wakeMode == WAKE_HEY_CAR_FORD) return "Say Hey Car";
         if (wakeMode == WAKE_SINGLE_HEY) return "Say Car / Hey";
         return "Tap to speak";
     }
@@ -301,7 +301,9 @@ public class VoiceCommandEngine {
             return;
         }
         commandWindowActive = true;
-        commandWindowDeadlineMs = System.currentTimeMillis() + 6500L;
+        commandWindowDeadlineMs = System.currentTimeMillis() + HARD_LISTEN_CAP_MS;
+        main.removeCallbacks(listenWatchdog);
+        main.postDelayed(listenWatchdog, HARD_LISTEN_CAP_MS + 800L);
         if (!silentFollowup) playChime();
         startLoopInternal();
         postState(true, true, wakeMode, "Listening...");
@@ -402,7 +404,7 @@ public class VoiceCommandEngine {
             int preRollHead = 0;
             int preRollCount = 0;
             boolean prevCmdMode = commandWindowActive;
-            long windowStartMs = 0L;
+            long windowStartMs = commandWindowActive ? System.currentTimeMillis() : 0L;
             long speechDetectedMs = 0L;
             long lastSpeechMs = System.currentTimeMillis();
             long lastWakeMs = 0L;
@@ -423,16 +425,36 @@ public class VoiceCommandEngine {
                     postState(true, false, wakeMode, idleLabel());
                 }
 
+                // Transition check MUST run BEFORE timeout check so windowStartMs is initialized on tap!
+                if (commandWindowActive != prevCmdMode) {
+                    if (commandWindowActive) {
+                        openRec.reset();
+                        uttLen = 0;
+                        heardAnySpeech = false;
+                        windowStartMs = now;
+                        commandWindowDeadlineMs = now + HARD_LISTEN_CAP_MS;
+                        lastSpeechMs = now;
+                        speechDetectedMs = 0L;
+                    } else {
+                        wakeRec.reset();
+                    }
+                    prevCmdMode = commandWindowActive;
+                }
+
                 boolean silentTimeout = commandWindowActive && !heardAnySpeech
-                        && (now - windowStartMs) > SILENT_TIMEOUT_MS;
-                boolean hardCapHit = commandWindowActive && (now > commandWindowDeadlineMs
-                        || (now - windowStartMs) > HARD_LISTEN_CAP_MS);
+                        && windowStartMs > 0L && (now - windowStartMs) > SILENT_TIMEOUT_MS;
+                boolean hardCapHit = commandWindowActive && windowStartMs > 0L
+                        && (now > commandWindowDeadlineMs || (now - windowStartMs) > HARD_LISTEN_CAP_MS);
                 if (silentTimeout || hardCapHit) {
                     main.removeCallbacks(listenWatchdog);
+                    Log.i(TAG, "Command window ended (silent=" + silentTimeout + ", hardCap=" + hardCapHit + ")");
                     String gramText = heardAnySpeech ? parseJsonField(openRec.getFinalResult(), "text") : "";
                     commandWindowActive = false;
+                    prevCmdMode = false;
                     heardAnySpeech = false;
+                    windowStartMs = 0L;
                     openRec.reset();
+                    wakeRec.reset();
                     if (silentTimeout || gramText == null || gramText.trim().isEmpty()) {
                         postState(true, false, wakeMode, idleLabel());
                     } else {
@@ -440,20 +462,6 @@ public class VoiceCommandEngine {
                     }
                     uttLen = 0;
                     if (wakeMode == WAKE_TAP_ONLY) break;
-                }
-
-                if (commandWindowActive != prevCmdMode) {
-                    if (commandWindowActive) {
-                        openRec.reset();
-                        uttLen = 0;
-                        heardAnySpeech = false;
-                        windowStartMs = now;
-                        lastSpeechMs = now;
-                        speechDetectedMs = 0L;
-                    } else {
-                        wakeRec.reset();
-                    }
-                    prevCmdMode = commandWindowActive;
                 }
 
                 int n = rec.read(pcm, 0, pcm.length);
@@ -525,6 +533,7 @@ public class VoiceCommandEngine {
                         heardAnySpeech = false;
                         statusHoldUntilMs = 0L;
                         commandWindowActive = true;
+                        prevCmdMode = true;
                         windowStartMs = System.currentTimeMillis();
                         commandWindowDeadlineMs = windowStartMs + HARD_LISTEN_CAP_MS;
                         lastSpeechMs = windowStartMs;
@@ -566,8 +575,11 @@ public class VoiceCommandEngine {
                         Log.i(TAG, "Vosk grammar utterance: [" + clean + "]");
                         main.removeCallbacks(listenWatchdog);
                         commandWindowActive = false;
+                        prevCmdMode = false;
+                        windowStartMs = 0L;
                         heardAnySpeech = false;
                         openRec.reset();
+                        wakeRec.reset();
                         emitHybridUtterance(clean, uttBuf, uttLen);
                         uttLen = 0;
                         if (wakeMode == WAKE_TAP_ONLY) break;
