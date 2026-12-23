@@ -431,7 +431,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
                                 }
                             }
                         }
-                    }, 650L);
+                    }, 1500L);
                 }
             };
             // Safety watchdog in case Android TTS stalls without firing onDone

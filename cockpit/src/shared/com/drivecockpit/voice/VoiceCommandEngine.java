@@ -63,11 +63,11 @@ public class VoiceCommandEngine {
     private static final int MAX_UTT_SAMPLES = SAMPLE_RATE * 7;
     private static final int PRE_ROLL_SAMPLES = (SAMPLE_RATE * 300) / 1000; // 300ms for single-breath "Car mute"
 
-    // Dad-friendly, natural 1-word or 2-word wake triggers ("car", "ford", "hey car", "hey ford")
+    // Require distinct 2-word wake phrases by default so cabin noise / fan hum / normal talk never false-triggers!
     private static final String WAKE_GRAMMAR_PHRASES =
-            "[\"car\", \"ford\", \"hey car\", \"hey ford\", \"okay car\", \"okay ford\", \"[unk]\"]";
+            "[\"hey car\", \"hey ford\", \"okay car\", \"okay ford\", \"[unk]\"]";
     private static final String WAKE_GRAMMAR_HEY =
-            "[\"car\", \"hey\", \"ford\", \"[unk]\"]";
+            "[\"hey car\", \"hey ford\", \"okay car\", \"okay ford\", \"car\", \"hey\", \"ford\", \"[unk]\"]";
 
     // Guided automotive command grammar prevents random hallucinations like "they song" / "but is the time";
     // "[unk]" still hands unknown/custom phrases (song names, YouTube searches) to full open vocabulary.
@@ -163,9 +163,9 @@ public class VoiceCommandEngine {
     }
 
     private double wakeThresholdDb() {
-        if (wakeSensitivity == SENS_LOW) return -48.0;
-        if (wakeSensitivity == SENS_SENSITIVE) return -60.0;
-        return -54.0;
+        if (wakeSensitivity == SENS_LOW) return -40.0;
+        if (wakeSensitivity == SENS_SENSITIVE) return -52.0;
+        return -46.0;
     }
 
     public void initModelsAsync() {
@@ -479,14 +479,14 @@ public class VoiceCommandEngine {
                         continue;
                     }
                     wakeIdle = false;
-                    if (db > -54.0) lastSpeechMs = now;
+                    if (db > wakeThresholdDb()) lastSpeechMs = now;
 
                     boolean isFinal = wakeRec.acceptWaveForm(pcm, n);
                     String text = parseJsonField(isFinal ? wakeRec.getResult() : wakeRec.getPartialResult(),
                             isFinal ? "text" : "partial");
 
-                    boolean isStandalone = "car".equals(text) || "ford".equals(text)
-                            || (currentWakeMode == WAKE_SINGLE_HEY && "hey".equals(text));
+                    boolean isStandalone = (currentWakeMode == WAKE_SINGLE_HEY)
+                            && ("car".equals(text) || "ford".equals(text) || "hey".equals(text));
                     if (isStandalone) {
                         if (!text.equals(standaloneCand)) {
                             standaloneCand = text;
@@ -497,11 +497,11 @@ public class VoiceCommandEngine {
                         standaloneSinceMs = 0L;
                     }
 
-                    boolean standaloneReady = isStandalone && (isFinal || (now - standaloneSinceMs) >= 320L);
+                    boolean standaloneReady = isStandalone && isFinal && (now - standaloneSinceMs) >= 350L;
                     boolean matched = standaloneReady
                             || text.contains("hey car") || text.contains("hey ford")
                             || text.contains("okay car") || text.contains("okay ford");
-                    if (matched && (now - lastWakeMs) > 1400L) {
+                    if (matched && (now - lastWakeMs) > 2200L) {
                         Log.i(TAG, "Vosk wake matched: [" + text + "]");
                         standaloneCand = "";
                         standaloneSinceMs = 0L;
@@ -509,8 +509,8 @@ public class VoiceCommandEngine {
                         wakeRec.reset();
                         openRec.reset();
                         uttLen = 0;
-                        // Feed 300ms pre-roll only if trailing speech stayed above noise right after wake word
-                        if (preRollCount > 0 && db > -52.0) {
+                        // Feed 300ms pre-roll only if trailing speech stayed clearly above noise right after wake word
+                        if (preRollCount > 0 && db > wakeThresholdDb()) {
                             short[] tail = new short[preRollCount];
                             int start = (preRollHead - preRollCount + PRE_ROLL_SAMPLES) % PRE_ROLL_SAMPLES;
                             for (int i = 0; i < preRollCount; i++) {
@@ -539,7 +539,7 @@ public class VoiceCommandEngine {
                         System.arraycopy(pcm, 0, uttBuf, uttLen, n);
                         uttLen += n;
                     }
-                    if (db > -52.0) {
+                    if (db > wakeThresholdDb() - 2.0) {
                         lastSpeechMs = now;
                         if (speechDetectedMs == 0L) speechDetectedMs = now;
                         heardAnySpeech = true;
