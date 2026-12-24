@@ -85,6 +85,7 @@ public class ObdLiveClusterView extends View {
         pStroke.setStyle(Paint.Style.STROKE);
         pStroke.setStrokeCap(Paint.Cap.BUTT);
         pFill.setStyle(Paint.Style.FILL);
+        pText.setFontFeatureSettings("tnum");
     }
 
     public void updateState(ObdClient.ObdData od, float fallbackSpeedKmh, float longG, int transMode) {

@@ -26,6 +26,9 @@ public class DigitalLuxuryClockView extends View {
     private double altitudeM = 0.0;
     private String compass = "";
     private int speedLimitKmh = 0;
+    private boolean obdLive = false;
+    private float obdRpm = 0f;
+    private String obdGear = "";
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault());
@@ -52,6 +55,13 @@ public class DigitalLuxuryClockView extends View {
         invalidate();
     }
 
+    public void updateObdAmbient(boolean connected, int rpm, String gear) {
+        this.obdLive = connected;
+        this.obdRpm = (connected && rpm >= 0) ? rpm : 0f;
+        this.obdGear = (connected && gear != null) ? gear : "";
+        invalidate();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -63,6 +73,7 @@ public class DigitalLuxuryClockView extends View {
         int sec = cal.get(Calendar.SECOND);
 
         // Left side: Architectural Digital Time & Date
+        pText.setFontFeatureSettings("tnum");
         pText.setTypeface(CockpitTheme.FONT_DISPLAY_LIGHT);
         pText.setTextAlign(Paint.Align.LEFT);
         pText.setColor(CockpitTheme.INK_PRIMARY);
@@ -86,6 +97,26 @@ public class DigitalLuxuryClockView extends View {
             canvas.drawText(geoLine, 10f, baseTimeY + h * 0.35f, pText);
         }
         pText.setLetterSpacing(0f);
+
+        // When live OBD hero cockpit owns the right column, hide duplicate mini dial so top stays calm & architectural
+        if (obdLive) {
+            pText.setTypeface(CockpitTheme.FONT_MEDIUM);
+            pText.setTextAlign(Paint.Align.RIGHT);
+            pText.setLetterSpacing(0.16f);
+            pText.setTextSize(Math.max(9.5f, h * 0.088f));
+            pText.setColor(CockpitTheme.ACCENT_SAGE);
+            canvas.drawText("OBD LIVE", w - 10f, baseTimeY - h * 0.14f, pText);
+
+            if (gpsLocked && !compass.isEmpty()) {
+                pText.setTypeface(CockpitTheme.FONT_LIGHT);
+                pText.setTextSize(Math.max(9f, h * 0.078f));
+                pText.setColor(CockpitTheme.INK_SECONDARY);
+                canvas.drawText("HDG " + compass + (altitudeM > 50.0 ? ("  •  " + Math.round(altitudeM) + " M") : ""),
+                        w - 10f, baseTimeY + h * 0.18f, pText);
+            }
+            pText.setLetterSpacing(0f);
+            return;
+        }
 
         // Right side: Minimalist Luxury Automotive Speedometer / Analog Timepiece
         float dialR = Math.min(h * 0.37f, w * 0.14f);
@@ -130,9 +161,15 @@ public class DigitalLuxuryClockView extends View {
             pText.setLetterSpacing(0.14f);
             canvas.drawText("KM/H", dialCx, dialCy + dialR * 0.44f, pText);
 
-            pText.setTextSize(Math.max(8f, dialR * 0.14f));
-            pText.setColor(gpsLocked ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_FAINT);
-            canvas.drawText(gpsLocked ? "GPS" : "WAIT", dialCx, dialCy + dialR * 0.84f, pText);
+            if (obdLive && !obdGear.isEmpty()) {
+                pText.setTextSize(Math.max(9.5f, dialR * 0.20f));
+                pText.setColor(obdRpm >= 6100f ? 0xFFC9443F : CockpitTheme.ACCENT_BRONZE);
+                canvas.drawText(obdGear, dialCx, dialCy + dialR * 0.84f, pText);
+            } else {
+                pText.setTextSize(Math.max(8f, dialR * 0.14f));
+                pText.setColor(gpsLocked ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_FAINT);
+                canvas.drawText(gpsLocked ? "GPS" : "WAIT", dialCx, dialCy + dialR * 0.84f, pText);
+            }
             pText.setLetterSpacing(0f);
         } else {
             // Minimal analog clock dial (when user taps dial to show analog timepiece)

@@ -93,11 +93,25 @@ public class TeslaDriveStageView extends View {
                 } else {
                     int x = i % w;
                     int y = i / w;
+                    int alpha = 255;
                     if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
                         boolean nearBg = bg[i - 1] || bg[i + 1] || bg[i - w] || bg[i + w];
                         if (nearBg && maxChan(px[i]) <= 24) {
-                            px[i] = (px[i] & 0x00FFFFFF) | (150 << 24);
+                            alpha = 150;
                         }
+                    }
+                    // Smooth perimeter vignette feather so dark studio floor gradients melt cleanly into obsidian
+                    int lum = maxChan(px[i]);
+                    if (lum <= 34) {
+                        float fx = Math.min(x / (w * 0.14f), (w - 1 - x) / (w * 0.14f));
+                        float fy = Math.min(y / (h * 0.10f), (h - 1 - y) / (h * 0.18f));
+                        float edge = Math.max(0f, Math.min(1f, Math.min(fx, fy)));
+                        if (edge < 1f) {
+                            alpha = Math.min(alpha, Math.round(edge * edge * 255f));
+                        }
+                    }
+                    if (alpha < 255) {
+                        px[i] = (px[i] & 0x00FFFFFF) | (alpha << 24);
                     }
                 }
             }

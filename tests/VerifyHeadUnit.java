@@ -396,14 +396,22 @@ public class VerifyHeadUnit {
         check("78_porsche_sport_detail_and_critical_popup",
                 ma.contains("tvProTabSport") && ma.contains("tvProTabDetail")
                         && ma.contains("criticalAlertBanner") && ma.contains("playCriticalDoubleChime")
-                        && ma.contains("tvHomeObdStrip") && ma.contains("6000L"),
-                "Missing Sport/Detail, critical popup, Home strip, or 6s CarPlay delay");
+                        && ma.contains("homeObdCockpitView") && ma.contains("homeShortcutsContainer")
+                        && ma.contains("6000L"),
+                "Missing Sport/Detail, critical popup, Home auto-swap cockpit, or 6s CarPlay delay");
 
         String clSrc = Files.readString(Paths.get(shared + "/ui/ObdLiveClusterView.java"));
         check("79_cluster_3dial_idle_throttle",
                 clSrc.contains("drawTachHeroDial") && clSrc.contains("drawSpeedDial")
                         && clSrc.contains("drawAuxDial") && clSrc.contains("slowTick"),
                 "Missing 3-dial cluster or idle throttle");
+
+        String hcSrc = Files.readString(Paths.get(shared + "/ui/HomeObdCockpitView.java"));
+        check("80_home_obd_cockpit_auto_swap",
+                hcSrc.contains("drawHeroTachSpeedDial") && hcSrc.contains("drawMiniDial")
+                        && hcSrc.contains("slowTick")
+                        && !ma.contains("tvHomeObdStrip"),
+                "Missing Home OBD cockpit view or stale Home strip");
 
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);

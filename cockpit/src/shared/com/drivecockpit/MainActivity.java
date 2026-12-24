@@ -19,6 +19,7 @@ import com.drivecockpit.ui.CockpitTheme;
 import com.drivecockpit.ui.DigitalLuxuryClockView;
 import com.drivecockpit.ui.FallbackAppIconDrawable;
 import com.drivecockpit.ui.GForceTiltView;
+import com.drivecockpit.ui.HomeObdCockpitView;
 import com.drivecockpit.ui.ObdLiveClusterView;
 import com.drivecockpit.ui.TeslaDriveStageView;
 import com.drivecockpit.voice.CoPilotBrain;
@@ -149,7 +150,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private TextView tvProHwLine;
     private TextView tvHomeCarName;
     private TextView tvHomeAlertPill;
-    private TextView tvHomeObdStrip;
+    private HomeObdCockpitView homeObdCockpitView;
+    private View homeShortcutsContainer;
     private FrameLayout criticalAlertBanner;
     private TextView tvCriticalTitle;
     private TextView tvCriticalAdvice;
@@ -661,6 +663,12 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         digitalClockView = new DigitalLuxuryClockView(this);
         digitalClockView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (obdClient != null && obdClient.data.connected) {
+                    proDetailMode = false;
+                    applyProSubView();
+                    enableProAndShow();
+                    return;
+                }
                 showSpeedDial = !showSpeedDial;
                 uiPrefs.edit().putBoolean(KEY_SHOW_SPEED, showSpeedDial).apply();
                 digitalClockView.updateState(telemetry.speedKmh, showSpeedDial, telemetry.hasGpsFix);
@@ -740,24 +748,29 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         mediaStrip.addView(ctrlLine, clp);
         infoCol.addView(mediaStrip);
 
-        // Dynamic Home luxury OBD micro-strip: hidden when OBD off/disconnected, appears silently when live!
-        tvHomeObdStrip = CockpitTheme.label(this, "", 10.5f, CockpitTheme.INK_SECONDARY, CockpitTheme.FONT_MEDIUM);
-        tvHomeObdStrip.setLetterSpacing(0.10f);
-        tvHomeObdStrip.setGravity(Gravity.CENTER);
-        tvHomeObdStrip.setPadding(0, CockpitTheme.dp(this, 6f), 0, CockpitTheme.dp(this, 6f));
-        tvHomeObdStrip.setVisibility(View.GONE);
-        tvHomeObdStrip.setOnClickListener(new View.OnClickListener() {
+        infoCol.addView(CockpitTheme.hDivider(this), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+
+        // Lower Home zone auto-swaps:
+        //   OBD OFF  → Calm 4 big shortcut icons (dead simple for normal drivers)
+        //   OBD LIVE → Full-height Porsche/Polestar concentric Tach+Speed+Gear & 3 micro-dials!
+        FrameLayout homeLowerFrame = new FrameLayout(this);
+
+        homeObdCockpitView = new HomeObdCockpitView(this);
+        homeObdCockpitView.setVisibility(View.GONE);
+        homeObdCockpitView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 proDetailMode = false;
                 applyProSubView();
                 enableProAndShow();
             }
         });
-        infoCol.addView(tvHomeObdStrip, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        homeLowerFrame.addView(homeObdCockpitView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        infoCol.addView(CockpitTheme.hDivider(this), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout shortcutsCol = new LinearLayout(this);
+        shortcutsCol.setOrientation(LinearLayout.VERTICAL);
+        homeShortcutsContainer = shortcutsCol;
 
         LinearLayout shortcutsRow = new LinearLayout(this);
         shortcutsRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -771,13 +784,18 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             AppsLauncherHelper.HomeSlot slot = slots.get(i);
             addHomeAppIconTile(shortcutsRow, i, slot.label, slot.pkg, slot.cls);
         }
-
-        infoCol.addView(shortcutsRow, srLp);
+        shortcutsCol.addView(shortcutsRow, srLp);
 
         TextView swipeHint = CockpitTheme.label(this, "Swipe left for all apps  ›",
                 11f, CockpitTheme.INK_FAINT, CockpitTheme.FONT_LIGHT);
         swipeHint.setGravity(Gravity.END);
-        infoCol.addView(swipeHint);
+        shortcutsCol.addView(swipeHint);
+
+        homeLowerFrame.addView(shortcutsCol, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        infoCol.addView(homeLowerFrame, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         row.addView(infoCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));
         return row;
@@ -1398,21 +1416,16 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 }
             }
 
-            if (tvHomeObdStrip != null) {
-                ObdClient.ObdData odHome = obdClient.data;
-                if (odHome.connected) {
-                    String rpm = odHome.rpm >= 0 ? String.format(Locale.ROOT, "%,d RPM", odHome.rpm) : "-- RPM";
-                    String gr = odHome.estimatedGear != null ? odHome.estimatedGear : "--";
-                    String ect = odHome.coolantC > -100 ? (odHome.coolantC + "°C") : "--°C";
-                    String v = odHome.batteryV > 0f ? String.format(Locale.ROOT, "%.1fV", odHome.batteryV) : "--V";
-                    String fl = odHome.fuelLevelPct >= 0 ? (odHome.fuelLevelPct + "% FUEL") : "";
-                    String line = rpm + "   ·   " + gr + "   ·   " + ect + "   ·   " + v
-                            + (fl.isEmpty() ? "" : ("   ·   " + fl));
-                    tvHomeObdStrip.setText(line);
-                    tvHomeObdStrip.setVisibility(View.VISIBLE);
+            if (homeObdCockpitView != null && homeShortcutsContainer != null) {
+                boolean live = obdClient.data.connected;
+                if (live) {
+                    homeObdCockpitView.updateState(obdClient.data, telemetry.speedKmh, telemetry.longG,
+                            vehicleProfile.getTransmission(), speedLimitKmh);
                 } else {
-                    tvHomeObdStrip.setVisibility(View.GONE);
+                    homeObdCockpitView.updateState(null, 0f, 0f, vehicleProfile.getTransmission(), speedLimitKmh);
                 }
+                homeObdCockpitView.setVisibility(live ? View.VISIBLE : View.GONE);
+                homeShortcutsContainer.setVisibility(live ? View.GONE : View.VISIBLE);
             }
 
             if (tvHomeAlertPill != null) {
@@ -1470,9 +1483,16 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             displaySpeedKmh = obdClient.data.ecuSpeedKmh;
         }
         if (digitalClockView != null) {
+            digitalClockView.updateObdAmbient(obdClient.data.connected, obdClient.data.rpm, obdClient.data.estimatedGear);
             digitalClockView.updateState(displaySpeedKmh, showSpeedDial,
                     telemetry.hasGpsFix || (obdClient.data.connected && obdClient.data.ecuSpeedKmh >= 0),
-                    telemetry.altitudeM, telemetry.getCompassCardinal(), speedLimitKmh);
+                    telemetry.altitudeM,
+                    (telemetry.hasGpsFix && telemetry.speedKmh >= 3f) ? telemetry.getCompassCardinal() : "",
+                    speedLimitKmh);
+        }
+        if (homeObdCockpitView != null && obdClient.data.connected) {
+            homeObdCockpitView.updateState(obdClient.data, displaySpeedKmh, telemetry.longG,
+                    vehicleProfile.getTransmission(), speedLimitKmh);
         }
         if (speedLimitKmh > 0 && displaySpeedKmh >= speedLimitKmh && (now - lastOverspeedChimeMs) > 15000L) {
             lastOverspeedChimeMs = now;
