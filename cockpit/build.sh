@@ -21,7 +21,7 @@ export JAVA_HOME="${JAVA_HOME:-/opt/android-studio/jbr}"
 export PATH="$JAVA_HOME/bin:$PATH"
 JAVAC="$JAVA_HOME/bin/javac"
 KEYTOOL="$JAVA_HOME/bin/keytool"
-KEYSTORE="$DIR/debug.keystore"
+KEYSTORE="${KEYSTORE_PATH:-$DIR/debug.keystore}"
 VOSK_AAR="$ROOT/libs_voice/vosk-android.aar"
 JNA_AAR="$ROOT/libs_voice/jna.aar"
 VOSK_AAR_URL="${VOSK_AAR_URL:-https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar}"
@@ -85,11 +85,17 @@ build_one() {
             -dname "CN=DriveCockpit, O=OpenCockpit, C=NP"
     fi
 
-    local KS_ALIAS="ecosport"
-    local KS_PASS="ecosport"
-    if ! "$KEYTOOL" -list -keystore "$KEYSTORE" -storepass "$KS_PASS" -alias "$KS_ALIAS" >/dev/null 2>&1; then
-        KS_ALIAS="drivecockpit"
-        KS_PASS="drivecockpit"
+    local KS_ALIAS="${KEY_ALIAS:-}"
+    local KS_PASS="${KEYSTORE_PASS:-}"
+    local KS_KEY_PASS="${KEY_PASS:-$KS_PASS}"
+    if [ -z "$KS_ALIAS" ] || [ -z "$KS_PASS" ]; then
+        KS_ALIAS="ecosport"
+        KS_PASS="ecosport"
+        if ! "$KEYTOOL" -list -keystore "$KEYSTORE" -storepass "$KS_PASS" -alias "$KS_ALIAS" >/dev/null 2>&1; then
+            KS_ALIAS="drivecockpit"
+            KS_PASS="drivecockpit"
+        fi
+        KS_KEY_PASS="$KS_PASS"
     fi
 
     rm -rf "$BUILD_DIR/res/"* "$BUILD_DIR/gen/"* "$BUILD_DIR/obj/"* "$BUILD_DIR/dex/"* "$BUILD_DIR/native/"* "$BUILD_DIR/assets"
@@ -167,7 +173,7 @@ build_one() {
         --ks "$KEYSTORE" \
         --ks-key-alias "$KS_ALIAS" \
         --ks-pass "pass:$KS_PASS" \
-        --key-pass "pass:$KS_PASS" \
+        --key-pass "pass:$KS_KEY_PASS" \
         --out "$OUT_APK" \
         "$BUILD_DIR/aligned.apk"
 
