@@ -3,6 +3,7 @@ package com.drivecockpit.voice;
 import com.drivecockpit.config.VariantConfig;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -401,8 +402,15 @@ public class VoiceCommandEngine {
     public boolean isModelReady() { return modelReady; }
     public boolean isSherpaActive() { return false; }
 
+    private boolean hasRecordPermission() {
+        return appContext != null
+                && appContext.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
     public String idleLabel() {
         if (!modelReady) return "Loading...";
+        if (!hasRecordPermission()) return "Allow mic";
         if (externalMicPaused) return "Mic yielded";
         if (wakeMode == WAKE_HEY_CAR_FORD) return "Say Hey Car";
         if (wakeMode == WAKE_SINGLE_HEY) return "Say Car / Hey";
@@ -426,6 +434,10 @@ public class VoiceCommandEngine {
     public void listenForCommandOnce(boolean silentFollowup) {
         if (!modelReady) {
             postState(false, false, wakeMode, "Loading voice...");
+            return;
+        }
+        if (!hasRecordPermission()) {
+            postState(true, false, wakeMode, "Allow mic");
             return;
         }
         if (externalMicPaused) {
@@ -481,8 +493,26 @@ public class VoiceCommandEngine {
         modelReady = false;
     }
 
+    public synchronized void ensureListening() {
+        if (!modelReady || externalMicPaused || wakeMode == WAKE_TAP_ONLY) return;
+        if (!hasRecordPermission()) {
+            postState(true, false, wakeMode, "Allow mic");
+            return;
+        }
+        if (!running) {
+            startLoopInternal();
+        }
+        if (!commandWindowActive) {
+            postState(true, false, wakeMode, idleLabel());
+        }
+    }
+
     private synchronized void startLoopInternal() {
         if (running || !modelReady || externalMicPaused) return;
+        if (!hasRecordPermission()) {
+            postState(modelReady, false, wakeMode, "Allow mic");
+            return;
+        }
         running = true;
         worker = new Thread(new Runnable() {
             @Override

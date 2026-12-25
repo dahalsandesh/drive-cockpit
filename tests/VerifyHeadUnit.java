@@ -429,6 +429,13 @@ public class VerifyHeadUnit {
                         && vas.contains("step.type == CoPilotBrain.IntentType.MUTE"),
                 "MUTE should run after spoken reply finishes");
 
+        check("83_mic_permission_guard_and_resume_after_grant",
+                vce.contains("hasRecordPermission()")
+                        && vce.contains("ensureListening()")
+                        && vas.contains("voiceEngine.ensureListening()")
+                        && ma.contains("hasAllRuntimePermissions()"),
+                "Missing RECORD_AUDIO guard or post-grant voice resume");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

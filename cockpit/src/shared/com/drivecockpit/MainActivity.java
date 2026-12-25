@@ -446,6 +446,32 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), 101);
     }
 
+    private TextView setupRtStatusBtn;
+
+    private boolean hasAllRuntimePermissions() {
+        List<String> perms = new ArrayList<>();
+        perms.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        perms.add(Manifest.permission.CAMERA);
+        perms.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 31) {
+            perms.add("android.permission.BLUETOOTH_CONNECT");
+            perms.add("android.permission.BLUETOOTH_SCAN");
+        } else {
+            perms.add(Manifest.permission.BLUETOOTH);
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            perms.add("android.permission.POST_NOTIFICATIONS");
+            perms.add("android.permission.READ_MEDIA_AUDIO");
+            perms.add("android.permission.READ_MEDIA_VIDEO");
+        } else {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+        for (String p : perms) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        }
+        return true;
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -453,6 +479,11 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         if (voiceSvc != null) {
             voiceSvc.ensureForegroundStarted();
             voiceSvc.rescanMedia();
+        }
+        if (setupRtStatusBtn != null) {
+            boolean rtOk = hasAllRuntimePermissions();
+            setupRtStatusBtn.setText(rtOk ? "Granted" : "Allow All");
+            setupRtStatusBtn.setTextColor(rtOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
         }
         if (cameraOpen) rearCamCtrl.start(rearCamCtrl.getChannel());
         if (obdClient != null && obdClient.isEnabled() && obdClient.isAutoReconnect()) {
@@ -2252,11 +2283,16 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             }
         }).setTextColor(homeOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
 
-        boolean rtOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        addSettingRow(box, "2. Mic, GPS, Camera, BT & Media", rtOk ? "Granted" : "Allow All", new View.OnClickListener() {
+        boolean rtOk = hasAllRuntimePermissions();
+        setupRtStatusBtn = addSettingRow(box, "2. Mic, GPS, Camera, BT & Media", rtOk ? "Granted" : "Allow All", new View.OnClickListener() {
             @Override public void onClick(View v) { requestNeededPermissions(); }
-        }).setTextColor(rtOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+        });
+        setupRtStatusBtn.setTextColor(rtOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                setupRtStatusBtn = null;
+            }
+        });
 
         boolean ovOk = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
         addSettingRow(box, "3. Overlay (Alerts over CarPlay/Maps)", ovOk ? "Allowed" : "Enable", new View.OnClickListener() {

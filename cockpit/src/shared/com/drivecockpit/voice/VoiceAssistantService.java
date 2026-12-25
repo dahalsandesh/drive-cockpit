@@ -929,6 +929,9 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
 
     public void ensureForegroundStarted() {
         startInForeground();
+        if (voiceEngine != null) {
+            voiceEngine.ensureListening();
+        }
     }
 
     private void initFloatingHud() {
