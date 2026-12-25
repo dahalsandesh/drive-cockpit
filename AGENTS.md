@@ -34,13 +34,13 @@ A lightweight, zero-Gradle native Android automotive launcher and instrument coc
 │       ├── ui/                       # CockpitTheme, TeslaDriveStageView, DigitalLuxuryClockView, HomeObdCockpitView, ObdLiveClusterView, GForceTiltView, CameraOverlayView, CarWorkspacePager, FallbackAppIconDrawable
 │       └── voice/                    # VoiceAssistantService, VoiceCommandEngine, CoPilotBrain, OfflineTtsEngine
 ├── docs/OBD2_SETUP_GUIDE.md          # End-user ELM327 v1.5 setup & hardware guide
-├── tests/VerifyHeadUnit.java         # 86-check automated JVM + source-invariant suite
+├── tests/VerifyHeadUnit.java         # 89-check automated JVM + source-invariant suite
 └── dist/                             # Build output APKs (gitignored)
 ```
 
 ## Build Commands
 
-Requires Android SDK (`build-tools/35.0.0`, `platforms/android-35`) and JDK (`JAVA_HOME`). Optional offline voice libs live locally under `libs_voice/` (gitignored).
+Requires Android SDK (`build-tools/35.0.0`, `platforms/android-35`) and JDK (`JAVA_HOME`). `cockpit/build.sh` automatically fetches 16 KB–aligned `vosk-android` (`0.3.75`) / `jna` (`5.19.1`) AARs into `libs_voice/` and caches/bundles `vosk-model-small-en-us-0.15.zip` under `models_voice/voice-model.zip` (both gitignored) as uncompressed `assets/voice-model.zip`, aligning native libs with `zipalign -P 16`. Pass `--no-voice-model` for a lite build or set `VOSK_MODEL_URL` / `VOSK_MODEL_ZIP` to override the bundled model.
 
 ```bash
 # Build all 4 APKs (ecosport + general release & x86_64 emulator)
@@ -65,7 +65,7 @@ mkdir -p /tmp/vh_out
 "$JAVA_HOME/bin/java" -cp "/tmp/vh_out:$CP" com.drivecockpit.VerifyHeadUnit
 ```
 
-Always keep `SUMMARY: 86/86 passed` (or higher when adding checks) before committing.
+Always keep `SUMMARY: 89/89 passed` (or higher when adding checks) before committing.
 
 ## Emulator Quick Check
 
@@ -92,10 +92,13 @@ Standard emulator AVD configuration: `1280×720`, `160 dpi`, `-allow-host-audio`
    - Never let the command window stick open (`4.2s` silent timeout, `6.0s` hard cap, `6.8s` watchdog). Initialize `windowStartMs` before checking timeouts.
    - Guard Android 14 `ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE` checks with `targetSdkVersion >= 34` so the `ecosport` (`targetSdk 28`) build starts cleanly on newer Android versions too.
    - Default TTS reply mode is `MODE_BRIEF` (sweet, concise confirmation).
+   - `ensureBundledModelExtracted()` extracts `assets/voice-model.zip` once on first launch into `getFilesDir()/voice-model` (with zip-slip check, atomic rename, `.ready` marker) and skips unreadable external scoped-storage folders by checking `conf/model.conf`.
+   - Guard `AudioRecord` startup on `RECORD_AUDIO` (`hasRecordPermission()`) and call `voiceEngine.ensureListening()` from `VoiceAssistantService.ensureForegroundStarted()` so voice starts immediately once the user grants mic permission.
+   - Defer `MUTE` command steps until `finishTts.run()` when a spoken reply is queued so `"Muted."` plays audibly before `STREAM_MUSIC` is muted.
 7. **Studio vehicle images (`TeslaDriveStageView`):** Flood-fill removes pure-black edges and perimeter feathering blends dark studio floors smoothly into obsidian across both variants.
 
 ## Repository Hygiene
 
-- Never commit APKs, keystores (`debug.keystore`), tokens/PATs, pulled device dumps, large offline models (`models_sherpa/`, `libs_voice/`), or local scratch notes/backlogs.
+- Never commit APKs, keystores (`debug.keystore`), tokens/PATs, pulled device dumps, large offline models (`models_sherpa/`, `models_voice/`, `libs_voice/`), or local scratch notes/backlogs.
 - Keep private planning logs and personal test notes local/untracked; only commit clean code, tests, and public documentation.
 - Check `git status` and ensure both variants share logic under `cockpit/src/shared/com/drivecockpit/` (keep variant-specific config strictly in `cockpit/variants/<name>/`).
