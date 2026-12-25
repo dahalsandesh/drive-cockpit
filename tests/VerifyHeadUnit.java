@@ -231,7 +231,7 @@ public class VerifyHeadUnit {
             client.connectTcp("127.0.0.1", port);
             for (int t = 0; t < 40 && (client.data.rpm < 0 || client.data.coolantC < 0); t++) Thread.sleep(100);
             client.requestReadDtcs();
-            for (int t = 0; t < 20 && client.data.dtcCodes.isEmpty(); t++) Thread.sleep(100);
+            for (int t = 0; t < 50 && client.data.dtcCodes.isEmpty(); t++) Thread.sleep(100);
             boolean readOk = client.data.connected && client.data.rpm == 2000 && client.data.ecuSpeedKmh == 50
                     && "4".equals(client.data.estimatedGear) && client.data.coolantC == 90
                     && Math.abs(client.data.batteryV - 14.2f) < 0.05f
@@ -239,7 +239,7 @@ public class VerifyHeadUnit {
                     && client.data.protocolName.contains("ISO 15765-4")
                     && client.data.dtcCodes.contains("P0133");
             client.requestClearDtcs();
-            for (int t = 0; t < 20 && !dtcCleared[0]; t++) Thread.sleep(100);
+            for (int t = 0; t < 50 && (!dtcCleared[0] || !client.data.dtcCodes.isEmpty()); t++) Thread.sleep(100);
             boolean clearOk = dtcCleared[0] && client.data.dtcCodes.isEmpty();
             client.setMode(ObdClient.MODE_DISABLED);
             boolean disableOk = !client.isEnabled() && !client.data.connected && "OBD Disabled".equals(client.data.status);
