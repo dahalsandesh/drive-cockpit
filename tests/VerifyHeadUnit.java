@@ -38,7 +38,9 @@ public class VerifyHeadUnit {
     }
 
     public static void main(String[] args) throws Exception {
-        final String root = "/home/dahal/EcoSportHeadUnit";
+        final String root = Files.isDirectory(Paths.get("/home/dahal/EcoSportHeadUnit"))
+                ? "/home/dahal/EcoSportHeadUnit"
+                : Paths.get(".").toAbsolutePath().normalize().toString();
         final String shared = root + "/cockpit/src/shared/com/drivecockpit";
 
         CoPilotBrain brain = new CoPilotBrain();
@@ -412,6 +414,15 @@ public class VerifyHeadUnit {
                         && hcSrc.contains("slowTick")
                         && !ma.contains("tvHomeObdStrip"),
                 "Missing Home OBD cockpit view or stale Home strip");
+
+        String buildSrc = Files.readString(Paths.get(root + "/cockpit/build.sh"));
+        check("81_bundled_voice_model_and_16kb_build",
+                vce.contains("BUNDLED_MODEL_ASSET")
+                        && vce.contains("ensureBundledModelExtracted")
+                        && vce.contains("isValidModelDir")
+                        && buildSrc.contains("voice-model.zip")
+                        && buildSrc.contains("zipalign\" -P 16"),
+                "Missing bundled voice model extraction or 16KB zipalign in build.sh");
 
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);

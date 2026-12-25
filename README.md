@@ -68,7 +68,15 @@ Requires Android SDK (`build-tools/35.0.0`, `platforms/android-35`) and JDK (`JA
 
 # Build all 4 targets
 ./build.sh --all
+
+# Optional: build lite APK without bundling the offline Vosk voice model
+./build.sh --variant general --no-voice-model
+
+# Optional: override bundled model (e.g. en-IN instead of default small en-US)
+VOSK_MODEL_URL=https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip ./build.sh --variant general
 ```
+
+> **Offline voice out of the box:** `build.sh` automatically fetches 16 KB–aligned `vosk-android` (`0.3.75`) / `jna` (`5.19.1`) AARs into `libs_voice/` and caches the quantized Vosk model under `models_voice/voice-model.zip` (both gitignored), bundling it as `assets/voice-model.zip`. On first launch, `VoiceCommandEngine` extracts it to internal app storage (`getFilesDir()/voice-model`) so voice works immediately with zero manual pushes or storage permissions; readable external model folders still act as optional overrides.
 
 > **Note:** On first build without a keystore, `build.sh` generates a local `cockpit/debug.keystore` (ignored by Git). For Google Play publication, sign `DriveCockpit.apk` with your own release keystore.
 

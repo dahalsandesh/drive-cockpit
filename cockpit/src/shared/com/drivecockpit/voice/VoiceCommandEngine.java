@@ -18,13 +18,21 @@ import org.vosk.LogLevel;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Lightweight, resource-efficient always-on offline voice engine using Vosk (/data/local/vosk-model):
@@ -46,6 +54,8 @@ public class VoiceCommandEngine {
 
     private static final String VOSK_DIR_PRIMARY = "/data/local/vosk-model";
     private static final String VOSK_DIR_ALT = VariantConfig.VOICE_MODEL_ALT_DIR;
+    private static final String BUNDLED_MODEL_ASSET = "voice-model.zip";
+    private static final String BUNDLED_MODEL_MARKER = ".ready";
 
     private static final int SAMPLE_RATE = 16000;
     private static final long SILENT_TIMEOUT_MS = 4200L;   // Cancel quickly if user said wake word then stayed quiet
@@ -207,23 +217,152 @@ public class VoiceCommandEngine {
             }
             File chosen = null;
             for (File f : candidates) {
-                if (f != null && f.isDirectory() && new File(f, "am").isDirectory()) {
+                if (isValidModelDir(f)) {
                     chosen = f;
                     break;
                 }
             }
+            boolean fromBundled = false;
+            if (chosen == null) {
+                chosen = ensureBundledModelExtracted();
+                fromBundled = (chosen != null);
+            }
             if (chosen == null) return false;
             voskModel = new Model(chosen.getAbsolutePath());
             modelPathLoaded = chosen.getAbsolutePath();
-            String lower = modelPathLoaded.toLowerCase(Locale.ROOT);
-            if (lower.contains("en-in")) modelTierLabel = "Quantized en-IN (~55MB)";
-            else if (lower.contains("lgraph")) modelTierLabel = "Pro LGraph (~128MB)";
-            else if (lower.contains("small")) modelTierLabel = "Quantized Small (~40MB)";
-            else modelTierLabel = "Local Quantized Model";
+            String hint = modelPathLoaded.toLowerCase(Locale.ROOT);
+            if (fromBundled) {
+                String marker = readSmallFile(new File(chosen, BUNDLED_MODEL_MARKER)).toLowerCase(Locale.ROOT);
+                if (marker.contains("en-in")) modelTierLabel = "Bundled en-IN (~36MB)";
+                else if (marker.contains("lgraph")) modelTierLabel = "Bundled LGraph (~128MB)";
+                else if (marker.contains("small")) modelTierLabel = "Bundled Small (~40MB)";
+                else modelTierLabel = "Bundled Offline Model";
+            } else if (hint.contains("en-in")) {
+                modelTierLabel = "Quantized en-IN (~55MB)";
+            } else if (hint.contains("lgraph")) {
+                modelTierLabel = "Pro LGraph (~128MB)";
+            } else if (hint.contains("small")) {
+                modelTierLabel = "Quantized Small (~40MB)";
+            } else {
+                modelTierLabel = "Local Quantized Model";
+            }
             return true;
         } catch (Throwable t) {
             Log.e(TAG, "Vosk init failed", t);
             return false;
+        }
+    }
+
+    private static boolean isValidModelDir(File dir) {
+        return dir != null
+                && dir.isDirectory()
+                && new File(dir, "am").isDirectory()
+                && new File(dir, "conf/model.conf").canRead();
+    }
+
+    private File ensureBundledModelExtracted() {
+        if (appContext == null) return null;
+        File filesDir = appContext.getFilesDir();
+        if (filesDir == null) return null;
+        File dest = new File(filesDir, "voice-model");
+        if (new File(dest, BUNDLED_MODEL_MARKER).isFile() && isValidModelDir(dest)) {
+            return dest;
+        }
+        File tmp = new File(filesDir, "voice-model.tmp");
+        deleteRecursively(tmp);
+        String topPrefix = "";
+        try (InputStream raw = appContext.getAssets().open(BUNDLED_MODEL_ASSET);
+             ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw))) {
+            postState(false, false, wakeMode, "Preparing voice...");
+            Log.i(TAG, "Extracting bundled offline voice model...");
+            if (!tmp.mkdirs()) return null;
+            String tmpCanonical = tmp.getCanonicalPath() + File.separator;
+            byte[] buf = new byte[16384];
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (name == null || name.isEmpty()) {
+                    zis.closeEntry();
+                    continue;
+                }
+                int slash = name.indexOf('/');
+                if (topPrefix.isEmpty() && slash > 0 && name.substring(0, slash).contains("vosk-model")) {
+                    topPrefix = name.substring(0, slash + 1);
+                }
+                String rel = (!topPrefix.isEmpty() && name.startsWith(topPrefix))
+                        ? name.substring(topPrefix.length())
+                        : name;
+                if (rel.isEmpty()) {
+                    zis.closeEntry();
+                    continue;
+                }
+                File outFile = new File(tmp, rel);
+                if (!outFile.getCanonicalPath().startsWith(tmpCanonical)) {
+                    throw new SecurityException("Blocked unsafe zip entry: " + name);
+                }
+                if (entry.isDirectory()) {
+                    if (!outFile.exists() && !outFile.mkdirs()) {
+                        throw new IllegalStateException("Cannot create dir: " + outFile);
+                    }
+                } else {
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                        throw new IllegalStateException("Cannot create parent dir: " + parent);
+                    }
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        int n;
+                        while ((n = zis.read(buf)) > 0) {
+                            fos.write(buf, 0, n);
+                        }
+                    }
+                }
+                zis.closeEntry();
+            }
+            if (!isValidModelDir(tmp)) {
+                Log.e(TAG, "Bundled voice model archive missing am/ or conf/model.conf");
+                deleteRecursively(tmp);
+                return null;
+            }
+            try (FileOutputStream marker = new FileOutputStream(new File(tmp, BUNDLED_MODEL_MARKER))) {
+                String id = topPrefix.isEmpty() ? BUNDLED_MODEL_ASSET : topPrefix.replace("/", "");
+                marker.write(id.getBytes(StandardCharsets.UTF_8));
+            }
+            deleteRecursively(dest);
+            if (!tmp.renameTo(dest)) {
+                Log.e(TAG, "Failed to move extracted voice model into " + dest);
+                deleteRecursively(tmp);
+                return null;
+            }
+            Log.i(TAG, "Bundled voice model extracted to " + dest.getAbsolutePath());
+            return dest;
+        } catch (FileNotFoundException missing) {
+            deleteRecursively(tmp);
+            return null;
+        } catch (Throwable t) {
+            Log.e(TAG, "Bundled voice model extraction failed", t);
+            deleteRecursively(tmp);
+            return null;
+        }
+    }
+
+    private static void deleteRecursively(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) deleteRecursively(c);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private static String readSmallFile(File f) {
+        if (f == null || !f.isFile()) return "";
+        try (FileInputStream fis = new FileInputStream(f)) {
+            byte[] data = new byte[(int) Math.min(f.length(), 256L)];
+            int n = fis.read(data);
+            return n > 0 ? new String(data, 0, n, StandardCharsets.UTF_8) : "";
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 

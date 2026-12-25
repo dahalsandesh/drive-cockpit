@@ -14,6 +14,7 @@ local.properties
 
 # Large local voice models & downloaded AARs/archives
 libs_voice/
+models_voice/
 models_sherpa/
 unused_sherpa_libs/
 *.zip

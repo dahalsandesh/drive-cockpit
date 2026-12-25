@@ -3,15 +3,19 @@ set -euo pipefail
 
 # DriveCockpit & EcoSport Cockpit two-variant builder
 # Usage:
-#   ./build.sh --variant ecosport [--emu]
-#   ./build.sh --variant general  [--emu] [--abi universal|armeabi-v7a|arm64-v8a|x86_64]
+#   ./build.sh --variant ecosport [--emu] [--no-voice-model]
+#   ./build.sh --variant general  [--emu] [--abi universal|armeabi-v7a|arm64-v8a|x86_64] [--no-voice-model]
 #   ./build.sh --all              (builds ecosport + general release-ready & emu APKs)
+#
+# Env overrides:
+#   VOSK_MODEL_ZIP  Path to a Vosk model .zip to bundle as assets/voice-model.zip
+#   VOSK_MODEL_URL  URL to download if models_voice/voice-model.zip is absent
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$DIR/.." && pwd)"
 DIST_DIR="$ROOT/dist"
-SDK="/home/dahal/Android/Sdk"
-BT="$SDK/build-tools/35.0.0"
+SDK="${ANDROID_HOME:-/home/dahal/Android/Sdk}"
+BT="$SDK/build-tools/${BUILD_TOOLS_VERSION:-35.0.0}"
 PLATFORM="$SDK/platforms/android-35/android.jar"
 export JAVA_HOME="${JAVA_HOME:-/opt/android-studio/jbr}"
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -20,6 +24,31 @@ KEYTOOL="$JAVA_HOME/bin/keytool"
 KEYSTORE="$DIR/debug.keystore"
 VOSK_AAR="$ROOT/libs_voice/vosk-android.aar"
 JNA_AAR="$ROOT/libs_voice/jna.aar"
+VOSK_AAR_URL="${VOSK_AAR_URL:-https://repo1.maven.org/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar}"
+JNA_AAR_URL="${JNA_AAR_URL:-https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.aar}"
+MODEL_ZIP="${VOSK_MODEL_ZIP:-$ROOT/models_voice/voice-model.zip}"
+VOSK_MODEL_URL="${VOSK_MODEL_URL:-https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip}"
+
+ensure_voice_deps() {
+    mkdir -p "$ROOT/libs_voice"
+    if [ ! -f "$VOSK_AAR" ] && command -v curl >/dev/null 2>&1; then
+        echo "Downloading 16KB-aligned vosk-android AAR..."
+        curl -fSL -o "$VOSK_AAR.tmp" "$VOSK_AAR_URL" && mv "$VOSK_AAR.tmp" "$VOSK_AAR"
+    fi
+    if [ ! -f "$JNA_AAR" ] && command -v curl >/dev/null 2>&1; then
+        echo "Downloading 16KB-aligned JNA AAR..."
+        curl -fSL -o "$JNA_AAR.tmp" "$JNA_AAR_URL" && mv "$JNA_AAR.tmp" "$JNA_AAR"
+    fi
+    if [ "$BUNDLE_VOICE_MODEL" -eq 1 ] && [ ! -f "$MODEL_ZIP" ]; then
+        if ! command -v curl >/dev/null 2>&1; then
+            echo "ERROR: $MODEL_ZIP not found and curl is unavailable. Pass --no-voice-model or set VOSK_MODEL_ZIP." >&2
+            exit 1
+        fi
+        mkdir -p "$(dirname "$MODEL_ZIP")"
+        echo "Downloading offline Vosk model from $VOSK_MODEL_URL..."
+        curl -fSL -o "$MODEL_ZIP.tmp" "$VOSK_MODEL_URL" && mv "$MODEL_ZIP.tmp" "$MODEL_ZIP"
+    fi
+}
 
 build_one() {
     local VARIANT="$1"
@@ -63,7 +92,12 @@ build_one() {
         KS_PASS="drivecockpit"
     fi
 
-    rm -rf "$BUILD_DIR/res/"* "$BUILD_DIR/gen/"* "$BUILD_DIR/obj/"* "$BUILD_DIR/dex/"* "$BUILD_DIR/native/"*
+    rm -rf "$BUILD_DIR/res/"* "$BUILD_DIR/gen/"* "$BUILD_DIR/obj/"* "$BUILD_DIR/dex/"* "$BUILD_DIR/native/"* "$BUILD_DIR/assets"
+    mkdir -p "$BUILD_DIR/assets"
+    cp -a "$DIR/assets/." "$BUILD_DIR/assets/"
+    if [ "$BUNDLE_VOICE_MODEL" -eq 1 ]; then
+        cp "$MODEL_ZIP" "$BUILD_DIR/assets/voice-model.zip"
+    fi
 
     # Compile shared common drawables + variant-specific resources (variant overrides common on conflict)
     "$BT/aapt2" compile --dir "$DIR/res-common" -o "$BUILD_DIR/res/common.zip"
@@ -74,9 +108,10 @@ build_one() {
         --manifest "$V_DIR/AndroidManifest.xml" \
         --rename-manifest-package "$APP_ID" \
         --java "$BUILD_DIR/gen" \
-        -A "$DIR/assets" \
+        -A "$BUILD_DIR/assets" \
         -0 .ogg \
         -0 .wav \
+        -0 .zip \
         --auto-add-overlay \
         -o "$BUILD_DIR/unaligned.apk" \
         "$BUILD_DIR/res/common.zip" \
@@ -107,13 +142,11 @@ build_one() {
     add_abi() {
         local abi="$1"
         mkdir -p "$BUILD_DIR/native/lib/$abi"
-        if [ -f "$DIR/jni/$abi/libvosk.so" ] && [ -f "$DIR/jni/$abi/libjnidispatch.so" ]; then
-            cp "$DIR/jni/$abi/"*.so "$BUILD_DIR/native/lib/$abi/"
-        elif [ -f "$VOSK_AAR" ] && [ -f "$JNA_AAR" ]; then
-            local jna_dir="jni/$abi"
-            [ "$abi" = "arm64-v8a" ] && jna_dir="jni/arm64-v8a"
+        if [ -f "$VOSK_AAR" ] && [ -f "$JNA_AAR" ]; then
             unzip -p "$VOSK_AAR" "jni/$abi/libvosk.so" > "$BUILD_DIR/native/lib/$abi/libvosk.so"
-            unzip -p "$JNA_AAR" "$jna_dir/libjnidispatch.so" > "$BUILD_DIR/native/lib/$abi/libjnidispatch.so"
+            unzip -p "$JNA_AAR" "jni/$abi/libjnidispatch.so" > "$BUILD_DIR/native/lib/$abi/libjnidispatch.so"
+        elif [ -f "$DIR/jni/$abi/libvosk.so" ] && [ -f "$DIR/jni/$abi/libjnidispatch.so" ]; then
+            cp "$DIR/jni/$abi/"*.so "$BUILD_DIR/native/lib/$abi/"
         fi
     }
 
@@ -125,10 +158,10 @@ build_one() {
     fi
 
     if [ -d "$BUILD_DIR/native/lib" ]; then
-        (cd "$BUILD_DIR/native" && zip -q -r "$BUILD_DIR/with_dex.apk" lib)
+        (cd "$BUILD_DIR/native" && zip -q -0 -r "$BUILD_DIR/with_dex.apk" lib)
     fi
 
-    "$BT/zipalign" -f -p 4 "$BUILD_DIR/with_dex.apk" "$BUILD_DIR/aligned.apk"
+    "$BT/zipalign" -P 16 -f 4 "$BUILD_DIR/with_dex.apk" "$BUILD_DIR/aligned.apk"
 
     "$BT/apksigner" sign \
         --ks "$KEYSTORE" \
@@ -147,6 +180,7 @@ VARIANT="ecosport"
 EMU_MODE=0
 ABI_MODE=""
 BUILD_ALL=0
+BUNDLE_VOICE_MODEL=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -154,9 +188,12 @@ while [ $# -gt 0 ]; do
         --emu) EMU_MODE=1; shift ;;
         --abi) ABI_MODE="$2"; shift 2 ;;
         --all) BUILD_ALL=1; shift ;;
+        --no-voice-model) BUNDLE_VOICE_MODEL=0; shift ;;
         *) echo "Unknown arg: $1" >&2; exit 1 ;;
     esac
 done
+
+ensure_voice_deps
 
 if [ "$BUILD_ALL" -eq 1 ]; then
     build_one ecosport 0 armeabi-v7a
