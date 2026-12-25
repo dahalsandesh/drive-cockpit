@@ -424,6 +424,11 @@ public class VerifyHeadUnit {
                         && buildSrc.contains("zipalign\" -P 16"),
                 "Missing bundled voice model extraction or 16KB zipalign in build.sh");
 
+        check("82_mute_deferred_until_after_tts",
+                vas.contains("deferredMuteSteps")
+                        && vas.contains("step.type == CoPilotBrain.IntentType.MUTE"),
+                "MUTE should run after spoken reply finishes");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

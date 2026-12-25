@@ -52,6 +52,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -390,8 +391,14 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         ctx.networkOnline = isNetworkOnline();
 
         CoPilotBrain.BrainDecision decision = brain.process(transcript, ctx);
+        final boolean willSpeak = !decision.spokenReply.isEmpty() && ttsEngine != null;
+        final List<CoPilotBrain.CommandStep> deferredMuteSteps = new ArrayList<>();
         for (CoPilotBrain.CommandStep step : decision.steps) {
-            executeStep(step, decision, ctx);
+            if (willSpeak && step.type == CoPilotBrain.IntentType.MUTE) {
+                deferredMuteSteps.add(step);
+            } else {
+                executeStep(step, decision, ctx);
+            }
         }
 
         String displayPill = "“" + transcript + "”";
@@ -403,7 +410,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         }
 
         final boolean followUp = decision.keepListeningFollowup;
-        if (!decision.spokenReply.isEmpty() && ttsEngine != null) {
+        if (willSpeak) {
             final long myEpoch = ++ttsEpoch;
             ttsSpeaking = true;
             if (voiceEngine != null) voiceEngine.pauseForExternalMic("Speaking...");
@@ -415,6 +422,9 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
                     if (handled || myEpoch != ttsEpoch) return;
                     handled = true;
                     ttsSpeaking = false;
+                    for (CoPilotBrain.CommandStep muteStep : deferredMuteSteps) {
+                        executeStep(muteStep, decision, ctx);
+                    }
                     // Delay mic resume briefly so cabin/speaker echo clears and never triggers a self-wake loop
                     handler.postDelayed(new Runnable() {
                         @Override
