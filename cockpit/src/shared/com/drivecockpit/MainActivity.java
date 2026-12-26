@@ -3,6 +3,7 @@ package com.drivecockpit;
 import com.drivecockpit.R;
 import com.drivecockpit.config.VariantConfig;
 import com.drivecockpit.config.VehicleProfile;
+import com.drivecockpit.data.NepaliDate;
 import com.drivecockpit.data.TripStore;
 import com.drivecockpit.media.LocalAudioPlayer;
 import com.drivecockpit.media.MediaBridge;
@@ -16,6 +17,7 @@ import com.drivecockpit.system.RearCameraController;
 import com.drivecockpit.system.TelemetryEngine;
 import com.drivecockpit.ui.CameraOverlayView;
 import com.drivecockpit.ui.CarWorkspacePager;
+import com.drivecockpit.ui.CockpitGamesDialog;
 import com.drivecockpit.ui.CockpitTheme;
 import com.drivecockpit.ui.DigitalLuxuryClockView;
 import com.drivecockpit.ui.FallbackAppIconDrawable;
@@ -92,6 +94,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private static final String KEY_AUTO_FAN = "auto_thermal_fan";
     private static final String KEY_SPEED_LIMIT = "speed_limit_kmh";
     private static final String KEY_SETUP_SHOWN = "setup_wizard_shown";
+    private static final String KEY_DATE_FORMAT = "date_format_mode";
 
     private VehicleProfile vehicleProfile;
     private HardwareBridge hw;
@@ -110,6 +113,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
     private boolean showCameraBtn = false;
     private boolean autoNightEnabled = true;
     private boolean showSpeedDial = true;
+    private int dateFormatMode = NepaliDate.MODE_GREGORIAN;
     private boolean autoFanEnabled = true;
     private int speedLimitKmh = 0;
     private long lastOverspeedChimeMs = 0L;
@@ -231,6 +235,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         proMode = uiPrefs.getBoolean(KEY_PRO_MODE, false);
         showCameraBtn = uiPrefs.getBoolean(KEY_SHOW_CAMERA, false);
         showSpeedDial = uiPrefs.getBoolean(KEY_SHOW_SPEED, true);
+        dateFormatMode = uiPrefs.getInt(KEY_DATE_FORMAT,
+                VariantConfig.IS_FLYAUDIO_HARDWARE ? NepaliDate.MODE_BOTH : NepaliDate.MODE_GREGORIAN);
         autoFanEnabled = uiPrefs.getBoolean(KEY_AUTO_FAN, VariantConfig.IS_FLYAUDIO_HARDWARE);
         speedLimitKmh = uiPrefs.getInt(KEY_SPEED_LIMIT, 0);
 
@@ -625,6 +631,8 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             apps.add(new AppsLauncherHelper.AppEntry("Drive Stats", "__PRO__", null,
                     getResources().getDrawable(R.drawable.ic_drive_tile, null), 99));
         }
+        apps.add(new AppsLauncherHelper.AppEntry("Games", "__GAMES__", null,
+                new FallbackAppIconDrawable("Games", CockpitTheme.ACCENT_BRONZE), 98));
 
         final int perPage = 10;
         for (int start = 0; start < apps.size(); start += perPage) {
@@ -698,6 +706,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 CockpitTheme.dp(this, 4f), CockpitTheme.dp(this, 4f));
 
         digitalClockView = new DigitalLuxuryClockView(this);
+        digitalClockView.setDateFormatMode(dateFormatMode);
         digitalClockView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (obdClient != null && obdClient.data.connected) {
@@ -922,6 +931,19 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                         @Override public void onClick(View v) {
                             if ("__CAM__".equals(app.pkg)) {
                                 openCameraView();
+                            } else if ("__GAMES__".equals(app.pkg)) {
+                                CockpitGamesDialog.show(MainActivity.this,
+                                        new CockpitGamesDialog.Speaker() {
+                                            @Override public void speak(String text) {
+                                                if (voiceSvc != null) voiceSvc.speakAloud(text);
+                                            }
+                                        },
+                                        new CockpitGamesDialog.SpeedProvider() {
+                                            @Override public float getSpeedKmh() {
+                                                return obdClient != null && obdClient.isDemoRunning() && obdClient.data.ecuSpeedKmh >= 0
+                                                        ? obdClient.data.ecuSpeedKmh : telemetry.speedKmh;
+                                            }
+                                        });
                             } else if ("__PRO__".equals(app.pkg)) {
                                 if (!proMode) {
                                     proMode = true;
@@ -1753,7 +1775,19 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
             });
         }
 
-        // 0b. OBD-II Master Enable/Disable & Mode
+        // 0b. Date Format (Gregorian / Nepali BS / Both) + OBD-II Mode
+        final TextView tvDateFmt = addSettingRow(box, "Date Format", NepaliDate.modeLabel(dateFormatMode), null);
+        tvDateFmt.setTextColor(dateFormatMode != NepaliDate.MODE_GREGORIAN ? CockpitTheme.ACCENT_BRONZE : CockpitTheme.INK_SECONDARY);
+        tvDateFmt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dateFormatMode = (dateFormatMode + 1) % 3;
+                uiPrefs.edit().putInt(KEY_DATE_FORMAT, dateFormatMode).apply();
+                if (digitalClockView != null) digitalClockView.setDateFormatMode(dateFormatMode);
+                tvDateFmt.setText(NepaliDate.modeLabel(dateFormatMode));
+                tvDateFmt.setTextColor(dateFormatMode != NepaliDate.MODE_GREGORIAN ? CockpitTheme.ACCENT_BRONZE : CockpitTheme.INK_SECONDARY);
+            }
+        });
+
         final TextView tvObdMode = addSettingRow(box, "OBD-II Telemetry", ObdClient.modeLabel(obdClient.getMode()), null);
         tvObdMode.setTextColor(obdClient.isEnabled() ? CockpitTheme.ACCENT_SAGE : CockpitTheme.INK_SECONDARY);
         tvObdMode.setOnClickListener(new View.OnClickListener() {
@@ -2260,6 +2294,15 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         }
     }
 
+    private boolean hasTtsEngineInstalled() {
+        try {
+            return !getPackageManager().queryIntentServices(
+                    new Intent("android.intent.action.TTS_SERVICE"), 0).isEmpty();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private void showSetupWizardDialog() {
         final Dialog dlg = new Dialog(this);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -2344,6 +2387,15 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { AppsLauncherHelper.launchCarPlayOrAndroidAuto(MainActivity.this); }
                 }).setTextColor(proj.isEmpty() ? CockpitTheme.INK_SECONDARY : CockpitTheme.ACCENT_SAGE);
+
+        boolean ttsOk = hasTtsEngineInstalled();
+        addSettingRow(box, "8. Speech Engine (Dynamic TTS)",
+                ttsOk ? "Installed" : "Install TTS",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Throwable ignored) {}
+                    }
+                }).setTextColor(ttsOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
 
         TextView close = CockpitTheme.touchAction(this, "Done", 12.5f, CockpitTheme.ACCENT_BRONZE, true);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(

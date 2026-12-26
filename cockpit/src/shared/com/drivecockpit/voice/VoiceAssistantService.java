@@ -265,6 +265,13 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         if (ttsEngine != null) ttsEngine.speak(spoken, spoken, null);
     }
 
+    /** Speaks a short prompt aloud (e.g., Family Quiz / Antakshari / Math Sprint) with audio ducking. */
+    public void speakAloud(String text) {
+        if (ttsEngine != null && text != null && !text.trim().isEmpty()) {
+            ttsEngine.speak(text, text, null);
+        }
+    }
+
     public void updateCarContext(float speedKmh, float tripKm, float odoKm, float socTempC,
                                  boolean fanOn, boolean headLamp, boolean hasGpsFix,
                                  double lat, double lon, int satsUsed, String mediaTitle) {

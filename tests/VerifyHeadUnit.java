@@ -1,6 +1,7 @@
 package com.drivecockpit;
 
 import com.drivecockpit.config.VehicleProfile;
+import com.drivecockpit.data.NepaliDate;
 import com.drivecockpit.media.LocalMediaIndex;
 import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
@@ -444,6 +445,26 @@ public class VerifyHeadUnit {
                         && ma.contains("CockpitLogger.init(")
                         && vas.contains("CockpitLogger.init("),
                 "Missing reboot-proof rotating logger or crash handler");
+
+        NepaliDate.BsDate bs2026 = NepaliDate.fromAd(2026, 12, 26);
+        NepaliDate.BsDate bs2024 = NepaliDate.fromAd(2024, 4, 13);
+        check("85_nepali_bs_date_converter",
+                bs2026 != null && bs2026.year == 2083 && bs2026.month == 9 && bs2026.day == 11
+                        && bs2024 != null && bs2024.year == 2081 && bs2024.month == 1 && bs2024.day == 1,
+                "BS date mismatch: 2026-12-26=" + (bs2026 != null ? bs2026.formatUpper() : "null"));
+
+        String gamesSrc = Files.readString(Paths.get(shared + "/ui/CockpitGamesDialog.java"));
+        check("86_cockpit_games_parked_lock",
+                gamesSrc.contains("getSpeedKmh() >= 3.0f")
+                        && gamesSrc.contains("showQuiz") && gamesSrc.contains("showAntakshari")
+                        && gamesSrc.contains("showMath") && gamesSrc.contains("showTicTacToe")
+                        && gamesSrc.contains("showReaction") && ma.contains("__GAMES__"),
+                "Missing parked-only offline Games hub");
+
+        check("87_tts_setup_check",
+                ma.contains("hasTtsEngineInstalled()") && ma.contains("TTS_SETTINGS")
+                        && vas.contains("speakAloud("),
+                "Missing TTS setup check or speakAloud helper");
 
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);

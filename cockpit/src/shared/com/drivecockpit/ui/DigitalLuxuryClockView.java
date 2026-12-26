@@ -7,6 +7,8 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
 
+import com.drivecockpit.data.NepaliDate;
+
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Locale;
@@ -29,6 +31,7 @@ public class DigitalLuxuryClockView extends View {
     private boolean obdLive = false;
     private float obdRpm = 0f;
     private String obdGear = "";
+    private int dateFormatMode = NepaliDate.MODE_GREGORIAN;
 
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE  •  dd MMM", Locale.getDefault());
@@ -52,6 +55,11 @@ public class DigitalLuxuryClockView extends View {
         this.altitudeM = altitudeM;
         this.compass = compass != null ? compass : "";
         this.speedLimitKmh = speedLimitKmh;
+        invalidate();
+    }
+
+    public void setDateFormatMode(int mode) {
+        this.dateFormatMode = mode;
         invalidate();
     }
 
@@ -84,9 +92,21 @@ public class DigitalLuxuryClockView extends View {
 
         pText.setTypeface(CockpitTheme.FONT_MEDIUM);
         pText.setColor(CockpitTheme.INK_SECONDARY);
-        pText.setTextSize(Math.max(11f, h * 0.088f));
-        pText.setLetterSpacing(0.14f);
-        canvas.drawText(dateFmt.format(cal.getTime()).toUpperCase(Locale.ROOT), 10f, baseTimeY + h * 0.20f, pText);
+        pText.setTextSize(Math.max(10.5f, h * 0.084f));
+        pText.setLetterSpacing(0.12f);
+        String dateLine = dateFmt.format(cal.getTime()).toUpperCase(Locale.ROOT);
+        if (dateFormatMode == NepaliDate.MODE_BS || dateFormatMode == NepaliDate.MODE_BOTH) {
+            NepaliDate.BsDate bs = NepaliDate.fromCalendar(cal);
+            if (bs != null) {
+                if (dateFormatMode == NepaliDate.MODE_BS) {
+                    SimpleDateFormat dowFmt = new SimpleDateFormat("EEEE", Locale.getDefault());
+                    dateLine = dowFmt.format(cal.getTime()).toUpperCase(Locale.ROOT) + "  •  " + bs.formatUpper();
+                } else {
+                    dateLine = dateLine + "  •  " + bs.formatUpper();
+                }
+            }
+        }
+        canvas.drawText(dateLine, 10f, baseTimeY + h * 0.20f, pText);
 
         if (gpsLocked && altitudeM > 50.0) {
             pText.setTypeface(CockpitTheme.FONT_LIGHT);
