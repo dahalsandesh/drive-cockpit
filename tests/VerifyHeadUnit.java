@@ -466,6 +466,13 @@ public class VerifyHeadUnit {
                         && vas.contains("speakAloud("),
                 "Missing TTS setup check or speakAloud helper");
 
+        String ttsSrc2 = Files.readString(Paths.get(shared + "/voice/OfflineTtsEngine.java"));
+        check("88_brief_mode_uses_piper_clips",
+                ttsSrc2.contains("normClipKey(fullText)")
+                        && ttsSrc2.contains("Piper OGG:")
+                        && ttsSrc2.contains("System TTS:"),
+                "MODE_BRIEF should fall back to fullText cached Piper OGG clip");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

@@ -781,6 +781,11 @@ public class VoiceCommandEngine {
         String freeText = runVoskOpenPass(uttBuf, uttLen);
         CockpitLogger.i(TAG, "Vosk open pass: [" + freeText + "] (gram=[" + gramText + "])");
         String best = !freeText.isEmpty() ? freeText : cleanGram;
+        // Ignore tiny 1-2 char open-pass noise artifacts (e.g. "la", "uh") when grammar matched nothing
+        if (cleanGram.isEmpty() && best.length() <= 2) {
+            postState(true, false, wakeMode, idleLabel());
+            return;
+        }
         if (!best.isEmpty()) dispatchSpeech(best);
         else postState(true, false, wakeMode, idleLabel());
     }

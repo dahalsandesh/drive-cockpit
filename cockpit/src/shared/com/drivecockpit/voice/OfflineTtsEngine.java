@@ -15,6 +15,8 @@ import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+
+import com.drivecockpit.system.CockpitLogger;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -81,9 +83,9 @@ public class OfflineTtsEngine {
                     cachedClips.put(line.substring(0, tab), "tts/" + line.substring(tab + 1).trim());
                 }
             }
-            Log.i(TAG, "Loaded " + cachedClips.size() + " instant Piper OGG clips");
+            CockpitLogger.i(TAG, "Loaded " + cachedClips.size() + " instant Piper OGG clips");
         } catch (Throwable t) {
-            Log.w(TAG, "No cached TTS clips found: " + t.getMessage());
+            CockpitLogger.w(TAG, "No cached TTS clips found: " + t.getMessage());
         } finally {
             if (br != null) try { br.close(); } catch (Throwable ignored) {}
         }
@@ -116,7 +118,7 @@ public class OfflineTtsEngine {
                                     sysTts.setPitch(1.10f);
                                     sysTts.setSpeechRate(0.95f);
                                 } catch (Throwable ignored) {}
-                                Log.i(TAG, "System fast TTS ready=" + sysTtsReady);
+                                CockpitLogger.i(TAG, "System fast TTS ready=" + sysTtsReady + " engine=" + sysTts.getDefaultEngine());
                             }
                         }
                     });
@@ -137,17 +139,31 @@ public class OfflineTtsEngine {
             return;
         }
 
-        String normKey = toSpeak.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String normKey = normClipKey(toSpeak);
         String assetClip = cachedClips.get(normKey);
+        String clipSource = normKey;
+        // Brief labels like "Vol +", "Muted", "Done" have no OGG clip; fall back to fullText's studio Piper clip
+        // so users hear the sweet neural voice instead of robotic Android eSpeak!
+        if (assetClip == null && fullText != null && !fullText.trim().isEmpty()) {
+            String fullKey = normClipKey(fullText);
+            assetClip = cachedClips.get(fullKey);
+            clipSource = fullKey;
+        }
         if (assetClip != null) {
+            CockpitLogger.i(TAG, "Piper OGG: [" + clipSource + "]");
             playCachedClip(assetClip, onDone);
             return;
         }
         if (sysTtsReady && sysTts != null) {
+            CockpitLogger.i(TAG, "System TTS: [" + toSpeak + "]");
             speakWithAndroidTts(toSpeak, onDone);
             return;
         }
         if (onDone != null) main.post(onDone);
+    }
+
+    private static String normClipKey(String s) {
+        return s.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     private synchronized void stopActiveClip() {

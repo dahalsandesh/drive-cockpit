@@ -154,7 +154,10 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         voiceEngine = new VoiceCommandEngine(this, this);
         int savedWake = prefs.getInt(KEY_WAKE_MODE, VoiceCommandEngine.WAKE_HEY_CAR_FORD);
         voiceEngine.setWakeMode(savedWake);
-        voiceEngine.setWakeSensitivity(prefs.getInt(KEY_WAKE_SENS, VoiceCommandEngine.SENS_BALANCED));
+        int savedSens = prefs.getInt(KEY_WAKE_SENS, VoiceCommandEngine.SENS_BALANCED);
+        voiceEngine.setWakeSensitivity(savedSens);
+        CockpitLogger.i(TAG, "Voice cfg: wakeMode=" + savedWake + " sens=" + savedSens
+                + " speakMode=" + ttsEngine.getSpeakMode());
         rescanMedia();
 
         initFloatingHud();
