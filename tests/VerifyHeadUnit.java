@@ -483,6 +483,13 @@ public class VerifyHeadUnit {
                         && dt2.briefReply.contains("BS"),
                 "Missing 'the time' or 'nepali date' voice intent");
 
+        check("90_mic_auto_calibration",
+                vce.contains("calibrateNoiseFloor")
+                        && vce.contains("customThresholdDb")
+                        && vas.contains("autoCalibrateMic")
+                        && ma.contains("Calibrate External Mic"),
+                "Missing auto mic noise-floor calibration");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

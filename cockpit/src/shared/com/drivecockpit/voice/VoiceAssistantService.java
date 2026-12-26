@@ -71,6 +71,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
     private static final String PREF_UI = VariantConfig.PREFS_UI;
     private static final String KEY_WAKE_MODE = "wake_mode";
     private static final String KEY_WAKE_SENS = "wake_sensitivity";
+    private static final String KEY_CUSTOM_MIC_DB = "voice_custom_mic_db";
     private static final String KEY_SPEAK_MODE = "speak_mode";
     private final java.util.Map<String, Long> lastAlertSpokenMs = new java.util.HashMap<>();
 
@@ -156,7 +157,11 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
         voiceEngine.setWakeMode(savedWake);
         int savedSens = prefs.getInt(KEY_WAKE_SENS, VoiceCommandEngine.SENS_BALANCED);
         voiceEngine.setWakeSensitivity(savedSens);
+        if (prefs.contains(KEY_CUSTOM_MIC_DB)) {
+            voiceEngine.setCustomThresholdDb(prefs.getFloat(KEY_CUSTOM_MIC_DB, -50f));
+        }
         CockpitLogger.i(TAG, "Voice cfg: wakeMode=" + savedWake + " sens=" + savedSens
+                + " gateDb=" + Math.round(voiceEngine.getActiveThresholdDb())
                 + " speakMode=" + ttsEngine.getSpeakMode());
         rescanMedia();
 
@@ -234,8 +239,29 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
     }
 
     public void setWakeSensitivity(int sens) {
-        prefs.edit().putInt(KEY_WAKE_SENS, sens).apply();
-        if (voiceEngine != null) voiceEngine.setWakeSensitivity(sens);
+        prefs.edit().putInt(KEY_WAKE_SENS, sens).remove(KEY_CUSTOM_MIC_DB).apply();
+        if (voiceEngine != null) {
+            voiceEngine.clearCustomThresholdDb();
+            voiceEngine.setWakeSensitivity(sens);
+        }
+    }
+
+    public String getMicGateLabel() {
+        if (voiceEngine == null) return "Balanced (-50 dB)";
+        int gate = (int) Math.round(voiceEngine.getActiveThresholdDb());
+        if (voiceEngine.hasCustomThreshold()) return "Auto (" + gate + " dB)";
+        return VoiceCommandEngine.sensitivityLabel(voiceEngine.getWakeSensitivity()) + " (" + gate + " dB)";
+    }
+
+    public void autoCalibrateMic(final VoiceCommandEngine.CalibrationListener listener) {
+        if (voiceEngine == null) return;
+        voiceEngine.calibrateNoiseFloor(2500L, new VoiceCommandEngine.CalibrationListener() {
+            @Override
+            public void onCalibrated(double noiseFloorDb, double thresholdDb) {
+                prefs.edit().putFloat(KEY_CUSTOM_MIC_DB, (float) thresholdDb).apply();
+                if (listener != null) listener.onCalibrated(noiseFloorDb, thresholdDb);
+            }
+        });
     }
 
     public void updateObdTelemetry(boolean connected, int rpm, int coolantC, float batteryV,

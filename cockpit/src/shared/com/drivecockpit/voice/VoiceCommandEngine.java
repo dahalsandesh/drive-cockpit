@@ -158,9 +158,27 @@ public class VoiceCommandEngine {
         initModelsAsync();
     }
 
+    public interface CalibrationListener {
+        void onCalibrated(double noiseFloorDb, double thresholdDb);
+    }
+
+    private volatile double customThresholdDb = Double.NaN;
+
     public int getWakeSensitivity() { return wakeSensitivity; }
     public void setWakeSensitivity(int sens) {
         this.wakeSensitivity = Math.max(SENS_LOW, Math.min(SENS_SENSITIVE, sens));
+    }
+    public void setCustomThresholdDb(double db) {
+        this.customThresholdDb = Math.max(-62.0, Math.min(-28.0, db));
+    }
+    public void clearCustomThresholdDb() {
+        this.customThresholdDb = Double.NaN;
+    }
+    public boolean hasCustomThreshold() {
+        return !Double.isNaN(customThresholdDb);
+    }
+    public double getActiveThresholdDb() {
+        return wakeThresholdDb();
     }
     public double getLastMicDb() { return lastMicDb; }
     public String getModelTierLabel() { return modelTierLabel; }
@@ -175,9 +193,48 @@ public class VoiceCommandEngine {
     }
 
     private double wakeThresholdDb() {
+        if (!Double.isNaN(customThresholdDb)) return customThresholdDb;
         if (wakeSensitivity == SENS_LOW) return -42.0;
         if (wakeSensitivity == SENS_SENSITIVE) return -55.0;
         return -50.0;
+    }
+
+    /**
+     * Samples the live AudioRecord energy level for durationMs (no extra mic lock,
+     * zero extra RAM), computes the 80th-percentile ambient noise floor, and sets
+     * the wake gate to floor + 8 dB (clamped -60..-28 dBFS).
+     */
+    public void calibrateNoiseFloor(final long durationMs, final CalibrationListener listener) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<Double> samples = new ArrayList<>();
+                long endMs = System.currentTimeMillis() + Math.max(1000L, durationMs);
+                while (System.currentTimeMillis() < endMs) {
+                    double db = lastMicDb;
+                    if (db > -89.0) samples.add(db);
+                    try { Thread.sleep(100L); } catch (InterruptedException ignored) { break; }
+                }
+                double floorDb = -58.0;
+                if (!samples.isEmpty()) {
+                    java.util.Collections.sort(samples);
+                    int idx = Math.min(samples.size() - 1, (int) (samples.size() * 0.80));
+                    floorDb = samples.get(idx);
+                }
+                double optimal = Math.max(-60.0, Math.min(-28.0, floorDb + 8.0));
+                customThresholdDb = optimal;
+                CockpitLogger.i(TAG, String.format(Locale.ROOT,
+                        "Mic calibrated: floor=%.1f dBFS -> gate=%.1f dBFS (%d samples)",
+                        floorDb, optimal, samples.size()));
+                final double fFloor = floorDb;
+                final double fOpt = optimal;
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (listener != null) listener.onCalibrated(fFloor, fOpt);
+                    }
+                });
+            }
+        }, "Mic-Calibrate").start();
     }
 
     public void initModelsAsync() {

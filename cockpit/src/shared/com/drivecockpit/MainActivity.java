@@ -1854,15 +1854,36 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         });
 
         // 1b2. Voice Mic Sensitivity (tunes energy gate across quiet EVs vs noisy diesel/highway cabins)
-        final int curSens = voiceSvc != null ? voiceSvc.getWakeSensitivity() : VoiceCommandEngine.SENS_BALANCED;
-        final TextView tvSensVal = addSettingRow(box, "Voice Mic Sensitivity",
-                VoiceCommandEngine.sensitivityLabel(curSens), null);
+        final String sensLbl = voiceSvc != null ? voiceSvc.getMicGateLabel()
+                : VoiceCommandEngine.sensitivityLabel(VoiceCommandEngine.SENS_BALANCED);
+        final TextView tvSensVal = addSettingRow(box, "Voice Mic Sensitivity", sensLbl, null);
         tvSensVal.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int base = voiceSvc != null ? voiceSvc.getWakeSensitivity() : VoiceCommandEngine.SENS_BALANCED;
                 int next = (base + 1) % 3;
                 if (voiceSvc != null) voiceSvc.setWakeSensitivity(next);
-                tvSensVal.setText(VoiceCommandEngine.sensitivityLabel(next));
+                tvSensVal.setText(voiceSvc != null ? voiceSvc.getMicGateLabel()
+                        : VoiceCommandEngine.sensitivityLabel(next));
+            }
+        });
+
+        final TextView tvCalib = addSettingRow(box, "Calibrate External Mic", "Auto (3s Quiet)", null);
+        tvCalib.setTextColor(CockpitTheme.ACCENT_BRONZE);
+        tvCalib.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (voiceSvc == null || voiceSvc.getVoiceEngine() == null) return;
+                tvCalib.setText("Measuring...");
+                Toast.makeText(MainActivity.this,
+                        "Stay quiet for 3 seconds to measure cabin noise...", Toast.LENGTH_SHORT).show();
+                voiceSvc.autoCalibrateMic(new VoiceCommandEngine.CalibrationListener() {
+                    @Override public void onCalibrated(double floorDb, double gateDb) {
+                        tvCalib.setText(String.format(Locale.ROOT, "Floor %.0f → %.0f dB", floorDb, gateDb));
+                        tvSensVal.setText(voiceSvc.getMicGateLabel());
+                        Toast.makeText(MainActivity.this,
+                                String.format(Locale.ROOT, "Mic calibrated: floor %.0f dB, gate %.0f dB", floorDb, gateDb),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
             }
         });
 
@@ -2428,6 +2449,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 + "RAM Free: " + lastSnap.availRamMb + " MB / " + lastSnap.totalRamMb + " MB\n"
                 + "Voice Model: " + modelTier + "\n"
                 + "Live Mic Level: " + String.format(Locale.ROOT, "%.0f dBFS", micDb) + "\n"
+                + "Active Mic Gate: " + (voiceSvc != null ? voiceSvc.getMicGateLabel() : "Balanced (-50 dB)") + "\n"
                 + "FlyAudio BSP: " + (VariantConfig.IS_FLYAUDIO_HARDWARE ? "Enabled" : "Generic Android") + "\n"
                 + "OBD Mode: " + ObdClient.modeLabel(obdClient.getMode())
                 + (obdClient.data.adapterVersion.isEmpty() ? "" : " (" + obdClient.data.adapterVersion + ")");
