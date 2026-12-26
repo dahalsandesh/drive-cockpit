@@ -23,13 +23,14 @@ public class BootReceiver extends BroadcastReceiver {
                 || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(act)
                 || "android.intent.action.QUICKBOOT_POWERON".equals(act)
                 || "com.htc.intent.action.QUICKBOOT_POWERON".equals(act)) {
-            Log.i(TAG, "Starting DriveCockpit voice service after " + act);
+            CockpitLogger.init(context);
+            CockpitLogger.i(TAG, "Starting DriveCockpit voice service after " + act);
             try {
                 Intent si = new Intent(context, VoiceAssistantService.class);
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(si);
                 else context.startService(si);
             } catch (Throwable t) {
-                Log.w(TAG, "Deferred boot start (likely awaiting first unlock/permission): " + t.getMessage());
+                CockpitLogger.w(TAG, "Deferred boot start (likely awaiting first unlock/permission): " + t.getMessage());
             }
         }
     }

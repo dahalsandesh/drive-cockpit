@@ -10,6 +10,7 @@ import android.os.Build;
 
 import com.drivecockpit.config.VariantConfig;
 import com.drivecockpit.config.VehicleProfile;
+import com.drivecockpit.system.CockpitLogger;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -638,6 +639,7 @@ public class ObdClient {
 
         data.connected = true;
         data.status = buildConnectedStatus();
+        CockpitLogger.i("ObdClient", "Connected: " + data.status + " proto=" + data.protocolName + " fw=" + data.adapterVersion);
 
         Map<String, Integer> missCounts = new HashMap<>();
         int cycle = 0;
@@ -648,11 +650,13 @@ public class ObdClient {
                 pendingClearDtc = false;
                 sendCmd(in, out, "04", 700);
                 data.dtcCodes = new ArrayList<>();
+                CockpitLogger.i("ObdClient", "DTC clear (04) sent");
             }
             if (pendingReadDtc) {
                 pendingReadDtc = false;
                 String r = sendCmd(in, out, "03", 900);
                 data.dtcCodes = parseDtcs(r);
+                CockpitLogger.i("ObdClient", "DTC read (03): " + data.dtcCodes);
             }
 
             boolean gotAny = false;

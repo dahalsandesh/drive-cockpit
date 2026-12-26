@@ -8,6 +8,7 @@ import com.drivecockpit.media.LocalAudioPlayer;
 import com.drivecockpit.media.LocalMediaIndex;
 import com.drivecockpit.media.MediaBridge;
 import com.drivecockpit.system.AppsLauncherHelper;
+import com.drivecockpit.system.CockpitLogger;
 import com.drivecockpit.system.HardwareBridge;
 import com.drivecockpit.ui.CockpitTheme;
 
@@ -129,6 +130,8 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
     @Override
     public void onCreate() {
         super.onCreate();
+        CockpitLogger.init(getApplicationContext());
+        CockpitLogger.i(TAG, "VoiceAssistantService created");
         // Allow file:// URIs if a USB flash drive track/video has not been scanned into MediaStore yet
         try {
             StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder().build());
@@ -384,7 +387,7 @@ public class VoiceAssistantService extends Service implements VoiceCommandEngine
 
     @Override
     public void onSpeechRecognized(String transcript) {
-        Log.i(TAG, "CoPilot heard: [" + transcript + "]");
+        CockpitLogger.i(TAG, "CoPilot heard: [" + transcript + "]");
         CoPilotBrain.CarContext ctx = this.liveCarCtx;
         ctx.localAudioCount = mediaIndex != null ? mediaIndex.getAudioCount() : 0;
         ctx.localVideoCount = mediaIndex != null ? mediaIndex.getVideoCount() : 0;

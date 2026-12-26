@@ -436,6 +436,15 @@ public class VerifyHeadUnit {
                         && ma.contains("hasAllRuntimePermissions()"),
                 "Missing RECORD_AUDIO guard or post-grant voice resume");
 
+        String logSrc = Files.readString(Paths.get(shared + "/system/CockpitLogger.java"));
+        check("84_persistent_reboot_proof_logger",
+                logSrc.contains("setDefaultUncaughtExceptionHandler")
+                        && logSrc.contains("getExternalFilesDir(\"logs\")")
+                        && logSrc.contains("rotateLocked")
+                        && ma.contains("CockpitLogger.init(")
+                        && vas.contains("CockpitLogger.init("),
+                "Missing reboot-proof rotating logger or crash handler");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

@@ -10,6 +10,7 @@ import com.drivecockpit.obd.ObdAlertEngine;
 import com.drivecockpit.obd.ObdClient;
 import com.drivecockpit.obd.ObdDtcDictionary;
 import com.drivecockpit.system.AppsLauncherHelper;
+import com.drivecockpit.system.CockpitLogger;
 import com.drivecockpit.system.HardwareBridge;
 import com.drivecockpit.system.RearCameraController;
 import com.drivecockpit.system.TelemetryEngine;
@@ -210,6 +211,11 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         CockpitTheme.initFonts(this);
+        CockpitLogger.init(getApplicationContext());
+        try {
+            String ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            CockpitLogger.logStartupBanner(VariantConfig.APP_DISPLAY_NAME, ver);
+        } catch (Throwable ignored) {}
         vehicleProfile = new VehicleProfile(this);
         CockpitTheme.applyAccentColor(VehicleProfile.resolveAccentColor(vehicleProfile.getAccentPreset()));
         hw = new HardwareBridge(this);

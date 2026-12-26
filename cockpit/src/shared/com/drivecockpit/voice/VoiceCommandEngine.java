@@ -2,6 +2,7 @@ package com.drivecockpit.voice;
 
 import com.drivecockpit.config.VariantConfig;
 
+import com.drivecockpit.system.CockpitLogger;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
@@ -189,7 +190,7 @@ public class VoiceCommandEngine {
                     if (tryInitVosk()) {
                         modelReady = true;
                         activeEngineName = "Vosk Lean";
-                        Log.i(TAG, "Vosk offline model loaded");
+                        CockpitLogger.i(TAG, "Vosk offline model loaded (" + modelTierLabel + " @ " + modelPathLoaded + ")");
                         postState(true, false, wakeMode, idleLabel());
                         if (wakeMode != WAKE_TAP_ONLY && !externalMicPaused) startLoopInternal();
                         return;
@@ -249,7 +250,7 @@ public class VoiceCommandEngine {
             }
             return true;
         } catch (Throwable t) {
-            Log.e(TAG, "Vosk init failed", t);
+            CockpitLogger.e(TAG, "Vosk init failed", t);
             return false;
         }
     }
@@ -275,7 +276,7 @@ public class VoiceCommandEngine {
         try (InputStream raw = appContext.getAssets().open(BUNDLED_MODEL_ASSET);
              ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw))) {
             postState(false, false, wakeMode, "Preparing voice...");
-            Log.i(TAG, "Extracting bundled offline voice model...");
+            CockpitLogger.i(TAG, "Extracting bundled offline voice model...");
             if (!tmp.mkdirs()) return null;
             String tmpCanonical = tmp.getCanonicalPath() + File.separator;
             byte[] buf = new byte[16384];
@@ -340,7 +341,7 @@ public class VoiceCommandEngine {
             deleteRecursively(tmp);
             return null;
         } catch (Throwable t) {
-            Log.e(TAG, "Bundled voice model extraction failed", t);
+            CockpitLogger.e(TAG, "Bundled voice model extraction failed", t);
             deleteRecursively(tmp);
             return null;
         }
@@ -679,7 +680,7 @@ public class VoiceCommandEngine {
                             || text.contains("hey car") || text.contains("hey ford")
                             || text.contains("okay car") || text.contains("okay ford");
                     if (matched && (now - lastWakeMs) > 2200L) {
-                        Log.i(TAG, "Vosk wake matched: [" + text + "]");
+                        CockpitLogger.i(TAG, "Vosk wake matched: [" + text + "]");
                         standaloneCand = "";
                         standaloneSinceMs = 0L;
                         lastWakeMs = now;
@@ -741,7 +742,7 @@ public class VoiceCommandEngine {
                         if (clean.length() <= 3 && !"[unk]".equals(clean) && (now - windowStartMs) < 1800L) {
                             continue;
                         }
-                        Log.i(TAG, "Vosk grammar utterance: [" + clean + "]");
+                        CockpitLogger.i(TAG, "Vosk grammar utterance: [" + clean + "]");
                         main.removeCallbacks(listenWatchdog);
                         commandWindowActive = false;
                         prevCmdMode = false;
@@ -778,7 +779,7 @@ public class VoiceCommandEngine {
             return;
         }
         String freeText = runVoskOpenPass(uttBuf, uttLen);
-        Log.i(TAG, "Vosk open pass: [" + freeText + "] (gram=[" + gramText + "])");
+        CockpitLogger.i(TAG, "Vosk open pass: [" + freeText + "] (gram=[" + gramText + "])");
         String best = !freeText.isEmpty() ? freeText : cleanGram;
         if (!best.isEmpty()) dispatchSpeech(best);
         else postState(true, false, wakeMode, idleLabel());
