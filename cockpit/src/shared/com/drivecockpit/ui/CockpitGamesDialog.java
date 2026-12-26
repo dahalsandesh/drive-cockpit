@@ -398,6 +398,7 @@ public final class CockpitGamesDialog {
             } else {
                 velY = -0.62f;
                 sfx.flap();
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
             }
             return true;
         }
@@ -460,6 +461,9 @@ public final class CockpitGamesDialog {
 
             p.setColor(0x18D9D1C7);
             c.drawRect(0, h * 0.5f, w, h * 0.5f + 1f, p);
+            p.setColor(0x369E7456);
+            c.drawRect(0, h * 0.03f, w, h * 0.03f + 1.5f, p);
+            c.drawRect(0, h * 0.97f - 1.5f, w, h * 0.97f, p);
 
             for (int i = 0; i < 3; i++) {
                 float px = pipeX[i] * w;
@@ -512,7 +516,9 @@ public final class CockpitGamesDialog {
                 t.setTypeface(CockpitTheme.FONT_LIGHT);
                 t.setTextSize(h * 0.055f);
                 t.setColor(CockpitTheme.INK_PRIMARY);
-                c.drawText(gameOver ? "Tap to fly again" : "Tap to start", w * 0.5f, h * 0.56f, t);
+                boolean movingNow = speedProvider != null && speedProvider.getSpeedKmh() >= 3.0f;
+                c.drawText(movingNow ? "Paused — vehicle moving"
+                        : (gameOver ? "Tap to fly again" : "Tap to start"), w * 0.5f, h * 0.56f, t);
             } else if (alive) {
                 postInvalidateOnAnimation();
             }
@@ -595,6 +601,7 @@ public final class CockpitGamesDialog {
                                     over[0] = true;
                                     if (turn[0] == 'X') score[0]++; else score[1]++;
                                     sfx.win();
+                                    highlightWinLine(ctx, cells, board, turn[0]);
                                     status.setText(turn[0] == 'X'
                                             ? (twoPlayer[0] ? "Player 1 (X) wins!" : "You win!")
                                             : (twoPlayer[0] ? "Player 2 (O) wins!" : "Car wins!"));
@@ -612,6 +619,7 @@ public final class CockpitGamesDialog {
                                         over[0] = true;
                                         score[1]++;
                                         sfx.fail();
+                                        highlightWinLine(ctx, cells, board, 'O');
                                         status.setText("Car wins!");
                                         status.setTextColor(CockpitTheme.ACCENT_SAGE);
                                     } else if (isFull(board)) {
@@ -661,10 +669,41 @@ public final class CockpitGamesDialog {
                                  final Runnable back, final Runnable[] cleanup) {
         root.removeAllViews();
         final Game2048View view = new Game2048View(ctx, speedProvider, sfx);
-        addSubHeader(ctx, root, "2048   •   SWIPE TO MERGE", "New Game",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { sfx.tap(); view.reset(); }
-                }, sfx, back);
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView btnBack = CockpitTheme.touchAction(ctx, "‹ Games", 12.5f, CockpitTheme.INK_SECONDARY, true);
+        btnBack.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sfx.tap(); back.run(); }
+        });
+        hdr.addView(btnBack);
+
+        TextView tv = CockpitTheme.microLabel(ctx, "2048   •   SWIPE TO MERGE", CockpitTheme.INK_PRIMARY);
+        tv.setTextSize(12.5f);
+        tv.setLetterSpacing(0.20f);
+        tv.setGravity(Gravity.CENTER);
+        hdr.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnUndo = CockpitTheme.touchAction(ctx, "Undo", 12f, CockpitTheme.INK_SECONDARY, true);
+        btnUndo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (view.undo()) sfx.tap();
+            }
+        });
+        hdr.addView(btnUndo);
+
+        TextView btnNew = CockpitTheme.touchAction(ctx, "New Game", 12f, CockpitTheme.ACCENT_BRONZE, true);
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nLp.leftMargin = CockpitTheme.dp(ctx, 8f);
+        btnNew.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sfx.tap(); view.reset(); }
+        });
+        hdr.addView(btnNew, nLp);
+
+        root.addView(hdr);
+        root.addView(CockpitTheme.hDivider(ctx), topMarginLp(ctx, 10f, 1));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         glp.topMargin = CockpitTheme.dp(ctx, 14f);
@@ -681,6 +720,9 @@ public final class CockpitGamesDialog {
         private final RectF rf = new RectF();
         private final Random rng = new Random();
         private final int[][] g = new int[4][4];
+        private final int[][] prevG = new int[4][4];
+        private int prevScore = 0;
+        private boolean hasUndo = false;
         private int score = 0;
         private int best = 0;
         private boolean over = false;
@@ -699,6 +741,8 @@ public final class CockpitGamesDialog {
         void reset() {
             for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) g[r][c] = 0;
             score = 0;
+            prevScore = 0;
+            hasUndo = false;
             over = false;
             spawn();
             spawn();
@@ -749,8 +793,21 @@ public final class CockpitGamesDialog {
             return changed;
         }
 
+        boolean undo() {
+            if (!hasUndo) return false;
+            for (int r = 0; r < 4; r++) System.arraycopy(prevG[r], 0, g[r], 0, 4);
+            score = prevScore;
+            over = false;
+            hasUndo = false;
+            invalidate();
+            return true;
+        }
+
         private void move(int dir) { // 0 left, 1 right, 2 up, 3 down
             if (over || (speedProvider != null && speedProvider.getSpeedKmh() >= 3.0f)) return;
+            int[][] snap = new int[4][4];
+            for (int r = 0; r < 4; r++) System.arraycopy(g[r], 0, snap[r], 0, 4);
+            int snapScore = score;
             boolean moved = false;
             int[] line = new int[4];
             for (int i = 0; i < 4; i++) {
@@ -769,7 +826,11 @@ public final class CockpitGamesDialog {
                 }
             }
             if (moved) {
+                for (int r = 0; r < 4; r++) System.arraycopy(snap[r], 0, prevG[r], 0, 4);
+                prevScore = snapScore;
+                hasUndo = true;
                 spawn();
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
                 if (score > best) {
                     best = score;
                     sp.edit().putInt(KEY_2048_BEST, best).apply();
@@ -1043,6 +1104,22 @@ public final class CockpitGamesDialog {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = CockpitTheme.dp(ctx, dpBot);
         return lp;
+    }
+
+    private static void highlightWinLine(Context ctx, TextView[] cells, char[] b, char p) {
+        int[][] w = {{0,1,2},{3,4,5},{6,7,8},{0,3,6},{1,4,7},{2,5,8},{0,4,8},{2,4,6}};
+        int fill = (p == 'X') ? 0x339E7456 : 0x336B9E78;
+        int stroke = (p == 'X') ? CockpitTheme.ACCENT_BRONZE : CockpitTheme.ACCENT_SAGE;
+        for (int[] l : w) {
+            if (b[l[0]] == p && b[l[1]] == p && b[l[2]] == p) {
+                for (int idx : l) {
+                    GradientDrawable d = CockpitTheme.borderlessSurface(fill, 14f, ctx);
+                    d.setStroke(CockpitTheme.dp(ctx, 1.8f), stroke);
+                    cells[idx].setBackground(d);
+                }
+                return;
+            }
+        }
     }
 
     private static boolean hasWon(char[] b, char p) {

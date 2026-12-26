@@ -492,6 +492,13 @@ public class VerifyHeadUnit {
                         && ma.contains("Calibrate External Mic"),
                 "Missing auto mic noise-floor calibration");
 
+        check("91_universal_tts_store_link_and_games_polish",
+                ma.contains("com.google.android.tts")
+                        && gamesSrc.contains("highlightWinLine")
+                        && gamesSrc.contains("undo()")
+                        && gamesSrc.contains("performHapticFeedback"),
+                "Missing direct Google TTS Play Store link or Games polish (win highlight / undo / haptics)");
+
         System.out.println("SUMMARY: " + passed + "/" + (passed + failed) + " passed");
         if (failed > 0) System.exit(1);
     }

@@ -2416,7 +2416,21 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
                 ttsOk ? "Installed" : "Install TTS",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Throwable ignored) {}
+                        if (hasTtsEngineInstalled()) {
+                            try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Throwable ignored) {}
+                            return;
+                        }
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("market://details?id=com.google.android.tts")));
+                        } catch (Throwable t1) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                        Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.tts")));
+                            } catch (Throwable t2) {
+                                try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Throwable ignored) {}
+                            }
+                        }
                     }
                 }).setTextColor(ttsOk ? CockpitTheme.ACCENT_SAGE : CockpitTheme.ACCENT_AMBER);
 
