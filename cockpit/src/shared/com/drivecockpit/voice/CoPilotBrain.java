@@ -3,6 +3,7 @@ package com.drivecockpit.voice;
 import com.drivecockpit.config.VariantConfig;
 import com.drivecockpit.data.OfflineNavStore;
 
+import com.drivecockpit.data.NepaliDate;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -251,11 +252,21 @@ public class CoPilotBrain {
 
         if (s.contains("what time") || s.contains("what is the time") || s.contains("what's the time")
                 || s.contains("whats the time") || s.contains("tell me the time")
-                || s.contains("tell me time") || "time".equals(s) || s.contains("current time")) {
+                || s.contains("tell me time") || "time".equals(s) || "the time".equals(s)
+                || s.contains("current time")) {
             String t = new SimpleDateFormat("h:mm a", Locale.US).format(new Date());
             d.spokenReply = "It is " + t + ".";
             d.briefReply = t;
             return d;
+        }
+        if (s.contains("nepali date") || s.contains("bs date") || s.contains("bikram sambat")) {
+            NepaliDate.BsDate bs = NepaliDate.fromCalendar(java.util.Calendar.getInstance());
+            if (bs != null) {
+                String txt = bs.formatUpper() + " BS";
+                d.spokenReply = "Today in Bikram Sambat is " + bs.formatUpper() + ".";
+                d.briefReply = txt;
+                return d;
+            }
         }
         if (s.contains("what date") || s.contains("what day") || s.contains("today")) {
             String dt = new SimpleDateFormat("EEEE, MMMM d", Locale.US).format(new Date());

@@ -90,25 +90,30 @@ public class DigitalLuxuryClockView extends View {
         float baseTimeY = h * 0.56f;
         canvas.drawText(timeFmt.format(cal.getTime()), 8f, baseTimeY, pText);
 
+        // Line 1: primary date (stays well clear of right-side speedometer dial)
         pText.setTypeface(CockpitTheme.FONT_MEDIUM);
         pText.setColor(CockpitTheme.INK_SECONDARY);
         pText.setTextSize(Math.max(10.5f, h * 0.084f));
         pText.setLetterSpacing(0.12f);
-        String dateLine = dateFmt.format(cal.getTime()).toUpperCase(Locale.ROOT);
-        if (dateFormatMode == NepaliDate.MODE_BS || dateFormatMode == NepaliDate.MODE_BOTH) {
-            NepaliDate.BsDate bs = NepaliDate.fromCalendar(cal);
+        String adLine = dateFmt.format(cal.getTime()).toUpperCase(Locale.ROOT);
+        NepaliDate.BsDate bs = (dateFormatMode == NepaliDate.MODE_BS || dateFormatMode == NepaliDate.MODE_BOTH)
+                ? NepaliDate.fromCalendar(cal) : null;
+        if (dateFormatMode == NepaliDate.MODE_BS && bs != null) {
+            SimpleDateFormat dowFmt = new SimpleDateFormat("EEEE", Locale.getDefault());
+            canvas.drawText(dowFmt.format(cal.getTime()).toUpperCase(Locale.ROOT) + "  •  " + bs.formatUpper(),
+                    10f, baseTimeY + h * 0.20f, pText);
+        } else {
+            canvas.drawText(adLine, 10f, baseTimeY + h * 0.20f, pText);
             if (bs != null) {
-                if (dateFormatMode == NepaliDate.MODE_BS) {
-                    SimpleDateFormat dowFmt = new SimpleDateFormat("EEEE", Locale.getDefault());
-                    dateLine = dowFmt.format(cal.getTime()).toUpperCase(Locale.ROOT) + "  •  " + bs.formatUpper();
-                } else {
-                    dateLine = dateLine + "  •  " + bs.formatUpper();
-                }
+                pText.setTypeface(CockpitTheme.FONT_LIGHT);
+                pText.setColor(CockpitTheme.ACCENT_BRONZE);
+                pText.setTextSize(Math.max(9.5f, h * 0.074f));
+                pText.setLetterSpacing(0.14f);
+                canvas.drawText(bs.formatUpper() + " BS", 10f, baseTimeY + h * 0.34f, pText);
             }
         }
-        canvas.drawText(dateLine, 10f, baseTimeY + h * 0.20f, pText);
 
-        if (gpsLocked && altitudeM > 50.0) {
+        if (gpsLocked && altitudeM > 50.0 && bs == null) {
             pText.setTypeface(CockpitTheme.FONT_LIGHT);
             pText.setColor(CockpitTheme.INK_FAINT);
             pText.setTextSize(Math.max(9.5f, h * 0.072f));
