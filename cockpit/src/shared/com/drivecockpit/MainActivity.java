@@ -1735,6 +1735,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout box = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
         box.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 16f, this));
         int p = CockpitTheme.dp(this, 20f);
@@ -2309,6 +2310,7 @@ public class MainActivity extends Activity implements VoiceAssistantService.UiLi
         if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
 
         ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
         LinearLayout box = CockpitTheme.makePanel(this, LinearLayout.VERTICAL);
         box.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 16f, this));
         int p = CockpitTheme.dp(this, 20f);

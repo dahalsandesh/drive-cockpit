@@ -169,7 +169,11 @@ public final class CockpitGamesDialog {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 18f, ctx));
+        // Crisp hairline-edged dark surface so cards & pads read cleanly at night without glowing
+        android.graphics.drawable.GradientDrawable cardBg =
+                CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 18f, ctx);
+        cardBg.setStroke(CockpitTheme.dp(ctx, 1f), 0x20D9D1C7);
+        tile.setBackground(cardBg);
         int p = CockpitTheme.dp(ctx, 20f);
         tile.setPadding(p, p, p, p);
         tile.setOnClickListener(onClick);
@@ -287,7 +291,10 @@ public final class CockpitGamesDialog {
                         final int idx = r * 3 + c;
                         TextView cell = CockpitTheme.label(ctx, "", 48f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_DISPLAY_LIGHT);
                         cell.setGravity(Gravity.CENTER);
-                        cell.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 14f, ctx));
+                        android.graphics.drawable.GradientDrawable cellBg =
+                                CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 14f, ctx);
+                        cellBg.setStroke(CockpitTheme.dp(ctx, 1f), 0x22D9D1C7);
+                        cell.setBackground(cellBg);
                         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(cellSz, cellSz);
                         int m = CockpitTheme.dp(ctx, 6f);
                         clp.setMargins(m, m, m, m);
@@ -340,12 +347,15 @@ public final class CockpitGamesDialog {
                 body.addView(grid);
 
                 TextView reset = CockpitTheme.touchAction(ctx, "Next Round", 13f, CockpitTheme.ACCENT_BRONZE, true);
-                reset.setPadding(CockpitTheme.dp(ctx, 28f), CockpitTheme.dp(ctx, 12f),
-                        CockpitTheme.dp(ctx, 28f), CockpitTheme.dp(ctx, 12f));
+                reset.setPadding(CockpitTheme.dp(ctx, 32f), CockpitTheme.dp(ctx, 12f),
+                        CockpitTheme.dp(ctx, 32f), CockpitTheme.dp(ctx, 12f));
                 reset.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { render[0].run(); }
                 });
-                body.addView(reset, topMarginLp(ctx, 20f, LinearLayout.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams rstLp = new LinearLayout.LayoutParams(
+                        CockpitTheme.dp(ctx, 210f), LinearLayout.LayoutParams.WRAP_CONTENT);
+                rstLp.topMargin = CockpitTheme.dp(ctx, 22f);
+                body.addView(reset, rstLp);
                 root.addView(body, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
             }
@@ -395,12 +405,12 @@ public final class CockpitGamesDialog {
                         twoPlayer[0] ? "PLAYER 1\nTap to start" : "Tap anywhere to start",
                         24f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_DISPLAY_LIGHT);
                 padL.setGravity(Gravity.CENTER);
-                padL.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 18f, ctx));
+                padL.setBackground(outlinedCard(ctx, CockpitTheme.SURFACE_SOFT));
 
                 final TextView padR = CockpitTheme.label(ctx, "PLAYER 2\nTap to start",
                         24f, CockpitTheme.INK_PRIMARY, CockpitTheme.FONT_DISPLAY_LIGHT);
                 padR.setGravity(Gravity.CENTER);
-                padR.setBackground(CockpitTheme.borderlessSurface(CockpitTheme.SURFACE_SOFT, 18f, ctx));
+                padR.setBackground(outlinedCard(ctx, CockpitTheme.SURFACE_SOFT));
 
                 final Runnable goTask = new Runnable() {
                     @Override public void run() {
@@ -629,22 +639,48 @@ public final class CockpitGamesDialog {
                 }
             }
 
-            // Minimalist matte pillars
-            p.setColor(0xFF26211D);
+            // Subtle matte horizon & hairline floor/ceiling
+            p.setColor(0x18D9D1C7);
+            c.drawRect(0, h * 0.5f, w, h * 0.5f + 1f, p);
+
+            // Minimalist matte pillars with architectural hairline caps
             for (int i = 0; i < 3; i++) {
                 float px = pipeX[i] * w;
                 float pw = pipeW * w;
                 float topEnd = (pipeGapY[i] - gapH * 0.5f) * h;
                 float botStart = (pipeGapY[i] + gapH * 0.5f) * h;
+                p.setColor(0xFF1F1B18);
                 r.set(px, 0, px + pw, Math.max(0, topEnd));
-                c.drawRoundRect(r, 8f, 8f, p);
+                c.drawRoundRect(r, 10f, 10f, p);
                 r.set(px, Math.min(h, botStart), px + pw, h);
-                c.drawRoundRect(r, 8f, 8f, p);
+                c.drawRoundRect(r, 10f, 10f, p);
+
+                p.setColor(0x44D9D1C7);
+                if (topEnd > 6f) c.drawRect(px + 2f, topEnd - 3f, px + pw - 2f, topEnd - 1f, p);
+                if (botStart < h - 6f) c.drawRect(px + 2f, botStart + 1f, px + pw - 2f, botStart + 3f, p);
             }
 
-            // Bronze glider dot
+            // Sleek tilted bronze delta glider + soft velocity trail
+            float gx = birdX * w;
+            float gy = birdY * h;
+            float angleDeg = Math.max(-28f, Math.min(48f, velY * 52f));
+            p.setColor(0x339E7456);
+            c.drawCircle(gx - birdR * 1.45f, gy - velY * 14f, birdR * 0.36f, p);
+            c.drawCircle(gx - birdR * 2.55f, gy - velY * 26f, birdR * 0.22f, p);
+
+            c.save();
+            c.rotate(angleDeg, gx, gy);
+            android.graphics.Path wing = new android.graphics.Path();
+            wing.moveTo(gx + birdR * 1.35f, gy);
+            wing.lineTo(gx - birdR * 1.0f, gy - birdR * 0.85f);
+            wing.lineTo(gx - birdR * 0.45f, gy);
+            wing.lineTo(gx - birdR * 1.0f, gy + birdR * 0.85f);
+            wing.close();
             p.setColor(CockpitTheme.ACCENT_BRONZE);
-            c.drawCircle(birdX * w, birdY * h, birdR, p);
+            c.drawPath(wing, p);
+            p.setColor(0xFFD9D1C7);
+            c.drawCircle(gx + birdR * 0.4f, gy, birdR * 0.20f, p);
+            c.restore();
 
             // Clean numeric score
             t.setTypeface(CockpitTheme.FONT_DISPLAY_LIGHT);
@@ -667,6 +703,12 @@ public final class CockpitGamesDialog {
                 postInvalidateOnAnimation();
             }
         }
+    }
+
+    private static android.graphics.drawable.GradientDrawable outlinedCard(Context ctx, int fill) {
+        android.graphics.drawable.GradientDrawable d = CockpitTheme.borderlessSurface(fill, 18f, ctx);
+        d.setStroke(CockpitTheme.dp(ctx, 1f), 0x20D9D1C7);
+        return d;
     }
 
     private static LinearLayout.LayoutParams topMarginLp(Context ctx, float dpTop, int h) {

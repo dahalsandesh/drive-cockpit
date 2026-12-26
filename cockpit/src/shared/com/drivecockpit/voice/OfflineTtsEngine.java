@@ -148,6 +148,15 @@ public class OfflineTtsEngine {
             String fullKey = normClipKey(fullText);
             assetClip = cachedClips.get(fullKey);
             clipSource = fullKey;
+            if (assetClip == null) {
+                if ("setting volume high.".equals(fullKey)) {
+                    assetClip = cachedClips.get("turning volume up.");
+                    clipSource = "turning volume up.";
+                } else if ("setting volume low.".equals(fullKey)) {
+                    assetClip = cachedClips.get("lowering volume.");
+                    clipSource = "lowering volume.";
+                }
+            }
         }
         if (assetClip != null) {
             CockpitLogger.i(TAG, "Piper OGG: [" + clipSource + "]");

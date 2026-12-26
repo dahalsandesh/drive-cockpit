@@ -14,7 +14,7 @@ import android.graphics.drawable.Drawable;
  * (e.g. vendor Radio / Phone / Music) is not installed on the current device.
  */
 public class FallbackAppIconDrawable extends Drawable {
-    public enum Kind { MAP, RADIO, PHONE, MUSIC, APPS }
+    public enum Kind { MAP, RADIO, PHONE, MUSIC, GAMES, APPS }
 
     private final Kind kind;
     private final int accentColor;
@@ -31,6 +31,7 @@ public class FallbackAppIconDrawable extends Drawable {
         else if (l.contains("radio") || l.contains("fm")) kind = Kind.RADIO;
         else if (l.contains("phone") || l.contains("call")) kind = Kind.PHONE;
         else if (l.contains("music") || l.contains("audio") || l.contains("spotify")) kind = Kind.MUSIC;
+        else if (l.contains("game")) kind = Kind.GAMES;
         else kind = Kind.APPS;
 
         bgPaint.setStyle(Paint.Style.FILL);
@@ -103,6 +104,17 @@ public class FallbackAppIconDrawable extends Drawable {
                 canvas.drawCircle(cx, cy - size * 0.06f, size * 0.045f, fgPaint);
                 canvas.drawLine(cx - size * 0.09f, cy + size * 0.04f, cx, cy + size * 0.22f, strokePaint);
                 canvas.drawLine(cx + size * 0.09f, cy + size * 0.04f, cx, cy + size * 0.22f, strokePaint);
+                break;
+            }
+            case GAMES: {
+                // Minimalist luxury gamepad outline: D-pad cross + 2 action dots
+                rect.set(cx - size * 0.25f, cy - size * 0.14f, cx + size * 0.25f, cy + size * 0.16f);
+                canvas.drawRoundRect(rect, size * 0.12f, size * 0.12f, strokePaint);
+                float dx = cx - size * 0.10f;
+                canvas.drawLine(dx - size * 0.055f, cy + size * 0.01f, dx + size * 0.055f, cy + size * 0.01f, strokePaint);
+                canvas.drawLine(dx, cy - size * 0.045f, dx, cy + size * 0.065f, strokePaint);
+                canvas.drawCircle(cx + size * 0.08f, cy + size * 0.045f, size * 0.032f, fgPaint);
+                canvas.drawCircle(cx + size * 0.145f, cy - size * 0.025f, size * 0.032f, fgPaint);
                 break;
             }
             default: {
