@@ -457,12 +457,14 @@ public class VerifyHeadUnit {
         check("86_cockpit_games_parked_lock",
                 gamesSrc.contains("getSpeedKmh() >= 3.0f")
                         && gamesSrc.contains("Theme_Black_NoTitleBar_Fullscreen")
-                        && gamesSrc.contains("showTicTacToe")
-                        && gamesSrc.contains("showReaction")
                         && gamesSrc.contains("showFlappy")
+                        && gamesSrc.contains("showTicTacToe")
+                        && gamesSrc.contains("show2048")
+                        && gamesSrc.contains("showReaction")
+                        && gamesSrc.contains("ToneGenerator")
                         && !gamesSrc.contains("showQuiz")
                         && ma.contains("__GAMES__"),
-                "Missing full-screen lean parked Games hub");
+                "Missing full-screen lean parked Games hub (Flappy/TTT/2048/Reaction + SFX)");
 
         check("87_tts_setup_check",
                 ma.contains("hasTtsEngineInstalled()") && ma.contains("TTS_SETTINGS")

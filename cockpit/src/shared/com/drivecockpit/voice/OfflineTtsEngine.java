@@ -168,6 +168,7 @@ public class OfflineTtsEngine {
             speakWithAndroidTts(toSpeak, onDone);
             return;
         }
+        CockpitLogger.w(TAG, "No TTS engine installed for dynamic reply: [" + toSpeak + "]");
         if (onDone != null) main.post(onDone);
     }
 
@@ -192,12 +193,12 @@ public class OfflineTtsEngine {
             final MediaPlayer mp = new MediaPlayer();
             activeClipPlayer = mp;
             mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
             mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             afd.close();
-            mp.setVolume(0.70f, 0.70f);
+            mp.setVolume(0.88f, 0.88f);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(MediaPlayer m) {
